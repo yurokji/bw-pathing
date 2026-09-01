@@ -1,0 +1,472 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>브루드워 지상 이동 — 조건이 갈라지는 곳</title>
+<script type="module">
+  import mermaid from "https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.esm.min.mjs";
+  mermaid.initialize({
+    startOnLoad: true,
+    theme: "base",
+    themeVariables: {
+      fontFamily: "Pretendard, Apple SD Gothic Neo, Malgun Gothic, sans-serif",
+      fontSize: "15px",
+      primaryColor: "#e8f0e4",
+      primaryTextColor: "#1a1f16",
+      primaryBorderColor: "#3d4f33",
+      lineColor: "#3d4f33",
+      secondaryColor: "#f4efe4",
+      tertiaryColor: "#f7f3ea",
+      noteBkgColor: "#fff7d6",
+      noteBorderColor: "#c4a035"
+    },
+    flowchart: { curve: "basis", padding: 12, nodeSpacing: 28, rankSpacing: 36 }
+  });
+</script>
+<style>
+  :root {
+    --ink: #1a1f16;
+    --muted: #5c6554;
+    --line: #d5d0c4;
+    --paper: #f7f3ea;
+    --card: #fffdf7;
+    --accent: #2f5d3a;
+    --warn: #8a3b12;
+    --wait: #6b4ea1;
+    --slide: #1f6a7a;
+    --repath: #8a5a12;
+    --stop: #7a1f2b;
+  }
+  * { box-sizing: border-box; }
+  html { scroll-behavior: smooth; }
+  body {
+    margin: 0;
+    background: var(--paper);
+    color: var(--ink);
+    font: 17px/1.65 "Pretendard", "Apple SD Gothic Neo", "Malgun Gothic", sans-serif;
+  }
+  .wrap { max-width: 920px; margin: 0 auto; padding: 48px 24px 96px; }
+  h1 { font-size: 2rem; line-height: 1.25; margin: 0 0 8px; letter-spacing: -0.03em; }
+  .lede { color: var(--muted); font-size: 1.05rem; margin: 0 0 36px; }
+  h2 { font-size: 1.35rem; margin: 56px 0 12px; padding-top: 8px; border-top: 1px solid var(--line); }
+  h3 { font-size: 1.08rem; margin: 28px 0 8px; }
+  p { margin: 0 0 12px; }
+  ol.tight, ul.tight { margin: 0 0 16px; padding-left: 1.3em; }
+  li { margin: 4px 0; }
+  .toc { background: var(--card); border: 1px solid var(--line); padding: 16px 20px; margin: 0 0 36px; }
+  .toc a { color: var(--accent); text-decoration: none; }
+  .toc a:hover { text-decoration: underline; }
+  .glossary { display: grid; grid-template-columns: 7.5rem 1fr; gap: 8px 16px; background: var(--card); border: 1px solid var(--line); padding: 16px 20px; }
+  .glossary dt { font-weight: 700; color: var(--accent); }
+  .glossary dd { margin: 0; }
+  .note { background: #fff7d6; border-left: 4px solid #c4a035; padding: 10px 14px; margin: 16px 0; }
+  .warn { background: #fdece6; border-left: 4px solid var(--warn); padding: 10px 14px; margin: 16px 0; }
+  table { width: 100%; border-collapse: collapse; font-size: 0.95rem; margin: 12px 0 20px; background: var(--card); }
+  th, td { border: 1px solid var(--line); padding: 8px 10px; text-align: left; vertical-align: top; }
+  th { background: #efe8d6; }
+  .tag { display: inline-block; font-size: 0.75rem; font-weight: 700; letter-spacing: 0.04em; padding: 1px 7px; border-radius: 999px; color: #fff; }
+  .t-wait { background: var(--wait); }
+  .t-slide { background: var(--slide); }
+  .t-repath { background: var(--repath); }
+  .t-stop { background: var(--stop); }
+  .t-follow { background: var(--accent); }
+  .mermaid { background: var(--card); border: 1px solid var(--line); padding: 16px 8px; margin: 16px 0 24px; overflow-x: auto; }
+  .clock { font-variant-numeric: tabular-nums; }
+  footer { margin-top: 64px; color: var(--muted); font-size: 0.85rem; }
+  code { font-family: "Cascadia Code", Consolas, monospace; font-size: 0.88em; background: #efe8d6; padding: 0 4px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<h1>브루드워 지상 이동<br>한 마리가 한 프레임에 고르는 일</h1>
+<p class="lede">
+열두 기가 팀을 짜지 않습니다. 각 기는 매 프레임 <strong>목적지 / 점 목록 / 이번 한 걸음</strong> 세 층만 봅니다.
+아래 용어는 끝까지 같은 뜻입니다. 같은 말을 비틀지 않습니다.
+</p>
+
+<nav class="toc">
+  <strong>차례</strong>
+  <ol class="tight">
+    <li><a href="#terms">용어 — 한 단어, 한 뜻</a></li>
+    <li><a href="#layers">세 층</a></li>
+    <li><a href="#frame">프레임 루프</a></li>
+    <li><a href="#build">점 목록은 언제 생기는가</a></li>
+    <li><a href="#follow">추종 루프</a></li>
+    <li><a href="#bump">쿵 이후 — 서로 다른 질문</a></li>
+    <li><a href="#actions">각 행동의 루프와 시계</a></li>
+    <li><a href="#detour">우회는 어느 층에서만 일어나는가</a></li>
+    <li><a href="#stop">언제 멈추는가</a></li>
+    <li><a href="#ramp">12시 언덕에 대입</a></li>
+  </ol>
+</nav>
+
+<h2 id="terms">1. 용어 — 한 단어, 한 뜻</h2>
+<dl class="glossary">
+  <dt>목적지</dt><dd>우클릭한 좌표. 도착 처리하기 전에는 안 바뀝니다.</dd>
+  <dt>점 목록</dt><dd>지금 들고 있는 경로 객체. 먼 리전 수열 + 가까운 좌표들.</dd>
+  <dt>다음 점</dt><dd>점 목록에서 지금 향해 걷는 한 좌표.</dd>
+  <dt>추종</dt><dd>다음 점을 향해 이번 프레임의 한 걸음을 적분하는 일.</dd>
+  <dt>쿵</dt><dd>그 한 걸음의 상자가 다른 유닛 또는 지형과 겹침.</dd>
+  <dt>박은 유닛</dt><dd>이번 쿵의 상대. 점 목록이 미리 알고 있던 존재가 아닐 수 있습니다.</dd>
+  <dt>기다림</dt><dd>점 목록을 들고, 속도 0에 가깝게, 같은 다음 점을 유지한 채 서는 일.</dd>
+  <dt>옆걸음</dt><dd>점 목록을 들고, 박은 유닛 옆의 빈 칸으로 한 칸 비끼는 일.</dd>
+  <dt>다시 짜기</dt><dd>점 목록을 버리고, 지금 좌표 → 같은 목적지로 탐색을 다시 호출하는 일.</dd>
+  <dt>도착 처리</dt><dd>목적지를 지금 자리로 바꿈. 이동 명령이 끝난 것으로 간주.</dd>
+  <dt>점 목록의 나이</dt><dd>이 점 목록 객체가 만들어진 프레임부터의 경과. 옆걸음 시작 시각이 아닙니다.</dd>
+  <dt>막힘 카운터</dt><dd>유닛마다 0–255. 막힌 프레임에 +1, 한 칸 나가면 2 이하로 감소.</dd>
+</dl>
+<p class="note">최속 기준 24프레임 ≈ 1초. 아래 초는 그 환산입니다.</p>
+
+<h2 id="layers">2. 세 층</h2>
+<p>세 층은 서로를 모릅니다. 오더는 목적지만 넣고, 탐색은 점 목록만 주고, 추종은 다음 점만 봅니다.</p>
+
+<div class="mermaid">
+flowchart TB
+  A["명령 층<br/>우클릭 → 목적지 = 그 좌표<br/>도착했는지만 봄"] --> B["탐색 층<br/>지금 위치 → 목적지<br/>점 목록을 만듦"]
+  B --> C["몸 층<br/>다음 점을 향해 한 걸음<br/>쿵이면 아래 결정 트리"]
+</div>
+
+<table>
+  <thead><tr><th>층</th><th>알고 있는 것</th><th>모르는 것</th></tr></thead>
+  <tbody>
+    <tr><td>명령</td><td>목적지</td><td>언덕, 아군, 점 목록</td></tr>
+    <tr><td>탐색</td><td>땅의 리전, 절벽, <em>서 있는</em> 유닛</td><td>지금 걸어가는 아군 (기본)</td></tr>
+    <tr><td>몸</td><td>이번 걸음의 상자 겹침</td><td>줄 전체, 누가 먼저 올라갈지</td></tr>
+  </tbody>
+</table>
+
+<h2 id="frame">3. 프레임 루프</h2>
+<p>게임은 유닛을 <strong>앞에서부터 한 마리씩</strong> 갱신합니다. 같은 프레임에서 앞 기가 움직인 뒤를 뒤 기가 봅니다. 동시 양보가 없습니다.</p>
+
+<div class="mermaid">
+flowchart TD
+  F["프레임 +1"] --> U["보이는 유닛을 앞에서부터"]
+  U --> M["몸 층: 지금 상태 1회"]
+  M -->|상태가 '이어서'를 주면| M
+  M -->|이번 프레임 끝| O["명령 층: 목적지 도착 여부만"]
+  O --> N["다음 유닛"]
+  N --> U
+</div>
+
+<p>지상 기가 목적지를 받은 뒤의 큰 순환입니다.</p>
+
+<div class="mermaid">
+stateDiagram-v2
+  [*] --> 휴식
+  휴식 --> 시작: 목적지가 지금 자리가 아님
+  시작 --> 추종: 점 목록 성공
+  시작 --> 실패: 점 목록 실패
+  추종 --> 추종: 한 걸음 성공
+  추종 --> 쿵처리: 유닛 쿵
+  추종 --> 지형처리: 지형 쿵
+  추종 --> 도착점: 목적지 도달
+  쿵처리 --> 기다림
+  쿵처리 --> 옆걸음
+  쿵처리 --> 다시짜기
+  쿵처리 --> 도착처리
+  기다림 --> 추종: 앞이 빔
+  기다림 --> 다시짜기: 막힘카운터 ≥ 25
+  옆걸음 --> 추종: 비끼기 성공 그리고 목록 나이 &lt; 150
+  옆걸음 --> 다시짜기: 비끼기 실패 또는 목록 나이 ≥ 150
+  다시짜기 --> 추종: 성공
+  다시짜기 --> 실패: 실패
+  실패 --> 재시도
+  재시도 --> 추종: 한 번 더 성공
+  재시도 --> 도착처리: 한 번 더 실패
+  도착점 --> 휴식
+  도착처리 --> 휴식
+</div>
+
+<h2 id="build">4. 점 목록은 언제 생기는가</h2>
+<p>목적지는 그대로입니다. 점 목록만 다시 뽑힙니다.</p>
+
+<table>
+  <thead><tr><th>언제</th><th>먼 길 (리전 A*)</th><th>가까운 길 (컨투어 A*)</th><th>걸어가는 아군</th></tr></thead>
+  <tbody>
+    <tr>
+      <td>시작, 또는 점 목록을 버린 뒤의 다시 짜기</td>
+      <td>다시 돌림</td>
+      <td>다시 돌림</td>
+      <td>없음. 서 있는 것만 봄</td>
+    </tr>
+    <tr>
+      <td>가까운 점을 다 써서 다음 리전으로 잇기</td>
+      <td>기존 수열 유지</td>
+      <td>다음 구간만 새로</td>
+      <td>없음</td>
+    </tr>
+    <tr>
+      <td>다시 짜기 — 박은 그 한 마리만 넣음</td>
+      <td>다시 돌림</td>
+      <td>다시 돌림</td>
+      <td>그 한 마리만 장애물. 나머지는 없음</td>
+    </tr>
+    <tr>
+      <td>다시 짜기 — 움직이는 것 전부 넣음</td>
+      <td>다시 돌림</td>
+      <td>다시 돌림</td>
+      <td>있음</td>
+    </tr>
+  </tbody>
+</table>
+<p class="warn">
+먼 길은 땅을 봅니다. 목적지가 같고 리전이 같으면 <strong>같은 답이 다시</strong> 나옵니다.
+계산은 다시 하고, 그림은 그대로인 경우가 많습니다.
+</p>
+
+<h2 id="follow">5. 추종 루프</h2>
+<p>점 목록이 있는 동안의 매 프레임입니다. 잘 걸어가면 여기만 돕니다. 6초 타이머를 보지 않습니다.</p>
+
+<div class="mermaid">
+flowchart TD
+  A["추종"] --> B{"목적지에 이미 닿았나<br/>또는 목적지가 방금 바뀌었나"}
+  B -->|예| Z["도착점 / 새 목적지 처리"]
+  B -->|아니오| C{"다음 점이 아직 유효한가"}
+  C -->|아니오| AP["점 목록 이어 붙이기<br/>또는 다시 짜기"]
+  C -->|예| D["다음 점을 향해 한 걸음 계산"]
+  D --> E{"그 걸음이 유닛과 쿵?"}
+  E -->|예| F{"지형도 쿵<br/>또는 속도가 느림<br/>또는 반 칸·¼칸도 쿵"}
+  F -->|예| HIT["쿵처리로 이동"]
+  F -->|아니오| G["그 걸음을 확정"]
+  E -->|아니오| T{"지형과 쿵?"}
+  T -->|예| TER["지형처리"]
+  T -->|아니오| G
+  G --> H{"목적지 도달?"}
+  H -->|예| ARR["도착점"]
+  H -->|아니오| I{"점 목록 delay가 0인가"}
+  I -->|아직 남음| A2["delay −1, 다음 프레임도 추종"]
+  I -->|0| S["delay = 30으로 리셋<br/>정찰 1프레임 → 즉시 추종"]
+</div>
+
+<p>
+정찰은 길을 다시 안 짭니다. <strong>30프레임(약 1.25초)마다 한 프레임만</strong> 상태를 바꿨다가 돌아옵니다.
+부하를 나누는 숨 고르기입니다.
+</p>
+
+<h3>추종 중에 점 목록을 버리는가?</h3>
+<p>아닙니다. 다음 점을 다 쓰면 가까운 구간만 잇습니다. 쿵하기 전에는 박은 유닛을 모릅니다.</p>
+
+<h2 id="bump">6. 쿵 이후 — 서로 다른 질문</h2>
+<p>
+쿵처리에 들어오면 막힘 카운터 +1. 그다음 질문을 <strong>위에서 아래로, 한 번 답이 나면 아래는 안 봅니다.</strong>
+</p>
+
+<div class="mermaid">
+flowchart TD
+  S["쿵처리"] --> Q0{"박은 유닛이 없거나<br/>숨었거나 충돌 대상이 아닌가"}
+  Q0 -->|예| F["추종 복귀"]
+  Q0 -->|아니오| Q1{"목적지 유닛과<br/>지금 이미 겹치나"}
+  Q1 -->|예| ST1["도착 처리"]
+  Q1 -->|아니오| Q2{"내 목적지에 내가 들어가면<br/>박은 유닛과 겹치나"}
+  Q2 -->|예| Q2a{"박은 유닛 막힘카운터 ≥ 30<br/>또는 둘 다 목적지에 가면 겹침"}
+  Q2a -->|예, 목적지 유닛 없음| ST2["도착 처리"]
+  Q2a -->|예, 목적지 유닛 있음| R3["다시 짜기 · 땅만"]
+  Q2a -->|아니오| Q5
+  Q2 -->|아니오| Q3{"다음 점에 가도<br/>박은 유닛과 안 겹치나"}
+  Q3 -->|안 겹침 = 다음 점은 비어 있음| Q3a{"박은 유닛이 지금 이동 중인가"}
+  Q3a -->|예, 나와 같은 쪽을 향함| W["기다림"]
+  Q3a -->|예, 추종 중이고 막힘 ≤ 2| W
+  Q3a -->|예, 추종·기다림이 아님| RM["다시 짜기 · 움직이는 것 전부"]
+  Q3a -->|아니오 또는 아직 미정| Q3b{"옆 칸이 비나"}
+  Q3b -->|빔| SL["옆걸음"]
+  Q3b -->|안 빔| TA["다시 짜기 · 그 한 마리만"]
+  Q3 -->|겹침 = 다음 점도 막힘| Q4{"박은 유닛 막힘 ≥ 30<br/>또는 다음 점과 그 몸 목적지가 겹침"}
+  Q4 -->|예| R3b["다시 짜기 · 땅만"]
+  Q4 -->|아니오| Q5{"박은 유닛이 마지막으로 향하던 방향이<br/>나→그 몸 방향과 비슷한가"}
+  Q5 -->|비슷 90도 안| W2["기다림"]
+  Q5 -->|다름| RM2["다시 짜기 · 움직이는 것 전부"]
+</div>
+
+<div class="warn">
+<strong>7프레임 보류.</strong> 고른 일이 <em>다시 짜기 세 종류</em>(땅만 / 움직이는 것 전부 / 그 한 마리만)이면,
+점 목록의 나이가 7프레임 미만일 때 이번 프레임은 실행하지 않고 쿵처리에 남습니다.
+기다림·옆걸음·도착 처리는 7을 기다리지 않습니다.
+</div>
+
+<table>
+  <thead><tr><th>고른 일</th><th>한 줄</th><th>점 목록</th></tr></thead>
+  <tbody>
+    <tr><td><span class="tag t-follow">추종 복귀</span></td><td>박은 상대가 사라짐</td><td>유지</td></tr>
+    <tr><td><span class="tag t-wait">기다림</span></td><td>앞이 같은 쪽으로 가는 중이거나, 멈춰 있어도 마지막 방향이 비슷</td><td>유지</td></tr>
+    <tr><td><span class="tag t-slide">옆걸음</span></td><td>다음 점은 비어 있고, 옆에 빈 칸이 있음</td><td>유지</td></tr>
+    <tr><td><span class="tag t-repath">다시 짜기 · 그 한 마리</span></td><td>옆 칸이 없음. 박은 그 유닛만 넣고 탐색</td><td>버림</td></tr>
+    <tr><td><span class="tag t-repath">다시 짜기 · 땅만</span></td><td>목적지나 다음 점이 그 몸과 구조적으로 겹침</td><td>버림</td></tr>
+    <tr><td><span class="tag t-repath">다시 짜기 · 움직이는 것 전부</span></td><td>앞이 가지만 추종이 아니거나, 방향이 어긋남</td><td>버림</td></tr>
+    <tr><td><span class="tag t-stop">도착 처리</span></td><td>목적지 유닛과 겹침, 또는 목적지가 막힌 몸과 겹치고 오래 막힘</td><td>버림</td></tr>
+  </tbody>
+</table>
+
+<p class="note">
+같은 방향인데 <strong>지금 안 가는</strong> 경우: 이동 중 분기를 안 탑니다. 옆 칸이 있으면 옆걸음, 없으면 그 한 마리를 넣고 다시 짜기.
+맨 마지막 질문(Q5)에서만, 마지막 바라보던 방향이 비슷하면 기다림으로 떨어질 수 있습니다.
+</p>
+
+<h2 id="actions">7. 각 행동의 루프와 시계</h2>
+
+<h3>7-1. 기다림</h3>
+<div class="mermaid">
+flowchart TD
+  W["기다림 · 매 프레임 막힘 +1"] --> A{"이번 걸음이 아직 유닛과 쿵?"}
+  A -->|아니오, 지형도 아님| F["한 걸음 확정 → 추종"]
+  A -->|아니오, 지형 쿵| R["다시 짜기 · 땅만"]
+  A -->|예| B{"막힘 카운터 ≥ 25 ?"}
+  B -->|아니오| W2["속도 0, 다음 프레임도 기다림"]
+  B -->|예, 50%| FM["강제 재출발 → 다시 짜기 · 그 한 마리"]
+  B -->|예, 50%| RM["다시 짜기 · 움직이는 것 전부"]
+</div>
+<p class="clock">시계: 막힘 카운터 25 ≈ <strong>약 1초</strong>. 점 목록의 나이와 무관합니다.</p>
+
+<h3>7-2. 옆걸음</h3>
+<p>준비 1프레임: 지상 보행이면 충돌 직전 속도를 절반으로. 그다음 매 프레임 옆으로 밀어 봅니다.</p>
+<div class="mermaid">
+flowchart TD
+  P["옆걸음 준비 1프레임"] --> S["옆걸음"]
+  S --> A{"옆으로 가다가 또 쿵?"}
+  A -->|예| FM["강제 재출발 → 다시 짜기 · 그 한 마리"]
+  A -->|아니오, 같은 상대와 아직 겹침| S
+  A -->|아니오, 상대와 떨어짐| B{"점 목록의 나이 &lt; 150?"}
+  B -->|예| F["추종 · 옛 다음 점으로"]
+  B -->|아니오| TA["다시 짜기 · 그 한 마리"]
+</div>
+<p class="clock">
+시계: 점 목록의 나이 150프레임 ≈ <strong>약 6.25초</strong>.<br>
+켜지는 때 = 이 점 목록이 만들어진 때.<br>
+보는 때 = 옆걸음이 <em>성공해 상대와 떨어진</em> 프레임.<br>
+잘 추종만 하면 이 시계를 열지 않습니다.
+</p>
+
+<h3>7-3. 다시 짜기 세 종류</h3>
+<table>
+  <thead><tr><th>종류</th><th>넣는 장애물</th><th>성공</th><th>실패</th></tr></thead>
+  <tbody>
+    <tr><td>땅만</td><td>땅 + 서 있는 유닛</td><td>바라보기 또는 추종</td><td>실패</td></tr>
+    <tr><td>그 한 마리</td><td>위 + 방금 박은 유닛</td><td>바라보기 후 추종</td><td>실패</td></tr>
+    <tr><td>움직이는 것 전부</td><td>위 + 걸어가는 유닛들</td><td>바라보기 후 추종</td><td>그 한 마리 쪽으로 넘어감</td></tr>
+  </tbody>
+</table>
+<p>바라보기는 다음 점을 볼 때까지 매 프레임 선회. 횟수 고정 없음. 드라군은 선회가 절반이라 더 깁니다.</p>
+
+<h3>7-4. 실패 → 재시도 → 도착 처리</h3>
+<div class="mermaid">
+flowchart LR
+  F["실패<br/>막힘 카운터 = 10"] --> R["재시도<br/>카운터 &lt; 20이면 +1만"]
+  R --> T{"카운터 20에서<br/>탐색 한 번"}
+  T -->|성공| FO["추종"]
+  T -->|실패| ST["도착 처리"]
+</div>
+<p class="clock">실패 후 대기 ≈ 10프레임 ≈ <strong>0.4초</strong>. 그다음 기회는 <strong>한 번</strong>. 전역 3회 같은 인내는 없습니다.</p>
+
+<h3>7-5. 지형 쿵</h3>
+<p>한 걸음이 절벽에 긁히면 지형처리. 옆 방향으로 미끄러질 수 있으면 지형 옆걸음. 그것도 쿵이면 강제 재출발(다시 짜기 · 그 한 마리). 성공하고 원래 다음 점 방향이 열리면 추종.</p>
+
+<h2 id="detour">8. 우회는 어느 층에서만 일어나는가</h2>
+<table>
+  <thead><tr><th>이름</th><th>층</th><th>언제</th><th>무엇을 도나</th></tr></thead>
+  <tbody>
+    <tr>
+      <td>땅 우회</td>
+      <td>탐색</td>
+      <td>점 목록을 만들 때마다</td>
+      <td>절벽·못 가는 리전. 램프가 하나면 그 램프로 모임</td>
+    </tr>
+    <tr>
+      <td>정지한 몸 우회</td>
+      <td>탐색</td>
+      <td>가까운 길을 뽑을 때</td>
+      <td>이미 도착 처리되어 <em>서 있는</em> 유닛</td>
+    </tr>
+    <tr>
+      <td>옆걸음</td>
+      <td>몸</td>
+      <td>쿵한 그 프레임, 옆 칸이 빌 때</td>
+      <td>박은 유닛 한 칸. 점 목록은 유지</td>
+    </tr>
+    <tr>
+      <td>그 한 마리 넣고 다시 짜기</td>
+      <td>탐색</td>
+      <td>옆 칸이 없거나 옆걸음 실패</td>
+      <td>방금 박은 유닛. 다른 걸어가는 아군은 없음</td>
+    </tr>
+    <tr>
+      <td>움직이는 것 전부 넣고 다시 짜기</td>
+      <td>탐색</td>
+      <td>기다림 25 또는 쿵처리 Q3/Q5의 해당 가지</td>
+      <td>걸어가는 유닛들. 램프에선 실패하기 쉬움</td>
+    </tr>
+  </tbody>
+</table>
+<p class="warn">
+추종 루프에는 우회가 없습니다. 멈춘 유닛이 “새로 생긴 장애물”로 들어가는 때는
+<strong>다음번 가까운 길 탐색</strong>이거나, <strong>그 몸에 쿵한 뒤의 다시 짜기</strong>입니다.
+룰루랄라 추종 중에는 모릅니다.
+</p>
+
+<div class="mermaid">
+flowchart LR
+  subgraph 추종중
+    A["옛 다음 점으로 걸음"]
+  end
+  subgraph 쿵
+    B["옆 칸?"]
+  end
+  subgraph 인식
+    C["점 목록 버림"]
+    D["가까운 길에 그 몸 넣음"]
+    E{"돌아갈 칸?"}
+  end
+  A -->|상자 겹침| B
+  B -->|있음| A2["한 칸 비끼고 옛 다음 점"]
+  B -->|없음| C --> D --> E
+  E -->|있음| G["우회 점 추종"]
+  E -->|없음| F["실패 → 재시도 1회 → 도착 처리"]
+</div>
+
+<h2 id="stop">9. 언제 멈추는가</h2>
+<p>멈춤 = 도착 처리. 목적지가 지금 자리가 됩니다. 명령 층은 “다 왔다”고 끝냅니다.</p>
+<ol class="tight">
+  <li>정말로 목적지에 닿음.</li>
+  <li>쿵처리에서 목적지와 박은 몸이 겹친다고 판정 (표의 도착 처리).</li>
+  <li>다시 짜기가 실패 → 0.4초 쉼 → 한 번 더 실패.</li>
+</ol>
+<p>옆걸음 6초는 멈춤이 아닙니다. 점 목록 폐기 + 다시 짜기입니다. 다시 짜기가 또 실패해야 멈춥니다.</p>
+
+<h2 id="ramp">10. 12시 언덕에 대입</h2>
+<table>
+  <thead><tr><th>기</th><th>층에서 일어나는 일</th></tr></thead>
+  <tbody>
+    <tr>
+      <td>전원, 클릭 직후</td>
+      <td>목적지 동일. 탐색은 걸어가는 아군을 안 봄. 먼 길이 같은 램프 리전.</td>
+    </tr>
+    <tr>
+      <td>평지</td>
+      <td>추종. 쿵하면 옆 칸이 많아 옆걸음. 점 목록 유지. 줄이 살짝 흐름.</td>
+    </tr>
+    <tr>
+      <td>D1 램프</td>
+      <td>추종만. 30프레임 정찰은 빈 동작. 고지에 서면 그때부터 정지한 몸.</td>
+    </tr>
+    <tr>
+      <td>D2</td>
+      <td>쿵. 옆은 절벽 → 옆걸음 없음. 앞이 같은 쪽 추종이면 기다림. 약 1초 뒤 다시 짜기. 돌아갈 땅 없으면 실패 → 0.4초 → 도착 처리될 수 있음.</td>
+    </tr>
+    <tr>
+      <td>D3–D6</td>
+      <td>앞이 이미 기다림이라 “같은 쪽 추종”이 아님. 옆 없음 → 그 한 마리 넣고 다시 짜기. 먼 길은 또 램프. 쿵 루프.</td>
+    </tr>
+    <tr>
+      <td>D7–D12</td>
+      <td>입구 광장은 옆 칸이 있음 → 옆걸음 후 옛 다음 점(입구 중심)으로 복귀 → 다시 쿵. 공전. 점 목록이 6초를 넘긴 채 옆걸음이 성공하면 그때 다시 짜기.</td>
+    </tr>
+  </tbody>
+</table>
+
+<footer>
+OpenBW <code>bwgame.h</code> 이동 상태기계 정리. 최속 24fps 환산. 명령·탐색·몸은 원본에서도 분리되어 있습니다.
+</footer>
+
+</div>
+</body>
+</html>
