@@ -4,7 +4,12 @@
 
 ## 한 줄
 
-로스트템플에서 드라군 12기가 언덕에 꼬이는 장면을, OpenBW가 실제로 들고 있는 **점 목록·이동 상태**를 화면에 그려 보여 준다.
+브루드워 지상 유닛의 경로추종 **두 가지를 나란히 놓고 비교**한다.
+
+- **Original** — 원작 그대로.
+- **Flow** — 원작이 쓸 수 없던 전역 사전계산(맵 전체 비용장)을 쓰고, 물 흐르듯 걷는 추종.
+
+모드는 이 둘뿐이다. 같은 맵, 같은 유닛, 같은 명령을 두 모드에 주고 화면(창 두 개)과 수치(`flowbench`)로 본다. 원작 쪽은 OpenBW가 실제로 들고 있는 **점 목록·이동 상태**를 화면에 그려 보여 준다.
 
 콘텐츠 목적: 너드 유튜브 / 해설. 원작 화보가 아니라 **엔진이 한 일**이 주인공이다.
 
@@ -47,7 +52,9 @@ OpenBW가 찾는 MPQ 이름 (작업 디렉터리):
 
 1. **명령** — 우클릭 목적지. 도착 여부만 본다.
 2. **탐색** — 지금 위치 → 목적지. 먼 길(리전 A*) + 가까운 길(컨투어 A*). 기본은 **땅 + 서 있는 유닛**만. 걸어가는 아군은 없다.
-3. **몸** — 다음 점을 향해 한 걸음. 쿵해야 남을 본다. 이 층만 follow 모드로 교체한다 (아래 Follow 절). 탐색은 그대로다.
+3. **몸** — 다음 점을 향해 한 걸음. 쿵해야 남을 본다.
+
+Flow 모드는 2와 3을 함께 바꾼다 (아래 추종 모드 절). 1과 몸의 물리 규칙(크기·속도·회전 속도·지형 충돌·유닛끼리 겹치지 않음)은 그대로다.
 
 추종 중에는 우회가 없다. 30프레임마다 “정찰”은 길을 다시 안 짠다.
 
@@ -67,48 +74,44 @@ OpenBW가 찾는 MPQ 이름 (작업 디렉터리):
 
 핵심 코드:
 
-- 디스패치: `openbw/bwgame.h` `execute_movement` (~12085)
-- 추종: `movement_UM_FollowPath` (~11465)
-- 쿵 분기: `movement_UM_FixCollision` (~11741)
-- 점 목록: `path_progress` / `pathfinder_find` (~10729, ~10773)
-- 걸어가는 아군 무시: `pathfinder_unit_can_collide_with` (~9406)
+- 디스패치: `openbw/bwgame.h` `execute_movement` (~12159)
+- 추종: `movement_UM_FollowPath` (~11530). 맨 앞에서 Flow 유닛이면 `flow_follow`로 넘긴다
+- 쿵 분기: `movement_UM_FixCollision` (~11814)
+- 점 목록: `path_progress` / `pathfinder_find` (~10831, ~10786)
+- 걸어가는 아군 무시: `pathfinder_unit_can_collide_with` (~9458)
+- Flow 모드: `overlay/flow/flow_engine.inl` (`bwgame.h` ~10783에서 include)
 - 상태 enum: `openbw/bwenums.h` `movement_states`, `bwapi/bwapi/BWAPI/Source/BW/UnitMovementState.h`
 
-## Follow 모드 — 몸만 교체
+## 추종 모드 — 두 개
 
-탐색(리전 A* + 컨투어 A*)은 원작. `short_path` 추종과 로컬 충돌만 모드로 바꾼다. 기본·유튜브 베이스라인은 **Original** (id 2). 규격: `docs/superpowers/specs/2026-09-04-follow-modes-design.md`. 인게임 키·HUD는 `overlay/README.md`.
+설계와 측정 결과: `docs/superpowers/specs/2026-12-20-flow-follow-design.md`. 인게임 키·HUD는 `overlay/README.md`.
 
-UI C: 전역 기본 + 선택 오버라이드.
+| Id | 이름 | 동작 |
+|---|---|---|
+| 0 | Original | 원작 `UM_FollowPath` / `UM_FixCollision`. **기본값**. 손대지 않는다 |
+| 1 | Flow | 유닛 크기별 "설 수 있는 칸" 격자 + 목적지별 맵 전체 비용장(부대 공유) + 매 프레임 방향 선택 + 도착 자리 배정 |
 
-- **F6** — `0 orig` (원작, 대기 25) / `1 go` (같은 길, 대기 3 + 옆걸음 우선). Straight 없음.
-- **Shift+F6** (또는 HUD 클릭) — 선택 유닛에 현재 전역을 적용.
-- 우클릭·공격이동 명령을 낼 때 전역을 상속. 그 뒤 유닛은 그 모드를 유지. 전역만 바꾸면 이미 걷는 유닛은 안 바뀐다. 한 번도 안 지정한 유닛은 Original.
-- 경로 오버레이에 모드별 색 뱃지 (`follow_mode_color`). 상태 팔레트(Follow 초록 등)와 별개.
+두 모드에서 같은 것: 유닛 크기, 최고 속도·가속, 회전 속도, 지형 충돌, 유닛끼리 겹치지 않는 규칙. Flow에 겹침 허용이나 밀어내기는 없다.
 
-모드 (id = 메뉴 순서, dumb → smart):
+Flow가 적용되는 유닛: 지상 전투 유닛이 **지점**으로 이동할 때. 일꾼, 건물, 유닛을 쫓는 이동은 Original로 걷는다.
 
-| Id | 이름 | 파일 | 동작 |
-|---|---|---|---|
-| 0 | Straight | `overlay/follow/follow_straight.h` | 폴리라인 무시. `move_target`으로만. wait/slide 없음 |
-| 1 | Waypoint | `overlay/follow/follow_waypoint.h` | `short_path` 다음 점. wait/slide 없음 |
-| 2 | Original | `overlay/follow/follow_original.h` | 원작 `UM_FollowPath` / `UM_FixCollision`. **기본값**. 재구현 금지 |
-| 3 | OriginalSkip | 같은 original + `follow_common` skip | Original, 도착 반경보다 가까운 점은 스킵 |
-| 4 | Carrot | `overlay/follow/follow_carrot.h` | 폴리라인 순수 추종. 충돌 FSM은 원작 |
-| 5 | OriginalBlockMovers | original 파일 | Original. 다음 칸을 고를 때 걸어가는 아군도 막힘 (로컬만) |
-| 6 | Separate | `overlay/follow/follow_separate.h` | 폴리라인 seek + Reynolds 분리 |
-| 7 | RVO | `overlay/follow/follow_rvo.h` | Reciprocal VO. `follow_vo.h` 공유 |
-| 8 | ORCA | `overlay/follow/follow_orca.h` | ORCA LP 한 스텝. `follow_vo.h` 공유 |
+- **F6** — `0 orig` / `1 flow` 순환. 선택 중이면 그 유닛에 적용.
+- 명령을 낼 때 전역 모드를 상속. 한 번도 지정하지 않은 유닛은 Original.
+- `BW_PATHING_FOLLOW_MODE=0|1` 로 연 창은 그 모드로 고정 (`run-lost-temple --mode`, `--compare`).
 
-디스패치는 `overlay/follow/follow_dispatch.h` 한곳. Original은 `FollowActOriginal`로 기존 `execute_movement` FollowPath를 탄다.
+코드:
 
-테스트는 이원. 섞지 않는다.
+| 파일 | 내용 |
+|---|---|
+| `overlay/follow/follow_mode.h` | 모드 id, 이름, 색 |
+| `overlay/flow/flow_grid.h` | 설 수 있는 칸, 벽 거리, 연결 성분, 직선 보행 검사 |
+| `overlay/flow/flow_field.h` | 목적지까지의 비용장 (Dial Dijkstra) |
+| `overlay/flow/flow_steer.h` | 프레임별 방향 선택, 닿기까지 시간, 길 요청 영역 |
+| `overlay/flow/flow_detour.h` | 서 있는 유닛을 정확한 상자로 놓고 돌아가는 국소 계획, 주차 자리 탐색 |
+| `overlay/flow/flow_engine.inl` | 엔진 연결: 격자·비용장 관리, 통행 우선권, 길 비켜 주기, 주차, 한 걸음 |
+| `overlay/bench/flowbench.cpp` | 두 모드 수치 비교 |
 
-| 바이너리 | 소스 | 하는 일 |
-|----------|------|---------|
-| `PathOverlayTests` | `overlay/tests/test_follow.cpp` 등 | 정확성. 시계 없음. 루프를 재지 않는다 |
-| `FollowPerfTests` | `overlay/tests/test_follow_perf.cpp` | 성능만. 기본 테스트에 안 넣음. `mode, agents, ns/step`. env `FOLLOW_PERF=1` 또는 이 타깃 |
-
-`overlay/build/FollowPerfTests.exe` 는 PathOverlayTests와 같이 돌리지 않는다.
+테스트는 `PathOverlayTests` 하나다 (`overlay/tests/`). Flow의 헤더 네 개는 엔진 없이 `test_flow.cpp`에서 검사한다. 엔진에 붙은 동작(도착 수, 시간)은 `flowbench`가 본다.
 
 ## 시각화 — 구현됨 (T2–T4). T5가 빌드·런처를 확인함
 
@@ -123,8 +126,11 @@ UI C: 전역 기본 + 선택 오버라이드.
 | 먼 리전 중심 | `long_path` | 흐린 다이아몬드 |
 | 막힘 숫자 | `pathing_collision_counter` | 상자 옆 |
 | 이전 경로 | `creation_frame` 스냅샷 | 회색 점선. 키 `O` 토글 |
+| Flow 격자 | 선택 유닛 크기의 설 수 있는 칸 | 흰 테두리 + 왼쪽 위 `FLOW` |
 
-로스트템플 재현: 8시 프로토스 드라군 12기 → 12시 본진 언덕 우클릭. 선택해야 경로가 보인다.
+Flow 유닛은 점 목록이 없다. 경로는 지금 향하는 조준점 하나로 그려진다.
+
+로스트템플 재현: 8시 프로토스 드라군 24기 → 12시 본진 언덕 우클릭. 선택해야 경로가 보인다.
 
 ## 빌드·실행
 
@@ -174,6 +180,17 @@ ini 키는 `overlay/bwapi-overlay.ini.example` (`ai = PathOverlay.dll`, Lost Tem
 
 8시에 가까운 스타트(로스트템플 4스타트면 서쪽)에 넥서스·프로브 + 파일런 8·게이트 3·드라군 24. 상대 없음. 이동은 직접 우클릭. F9 = 미네랄/가스/서플라이 무제한 토글 (기본 꺼짐).
 
+두 모드 비교:
+
+```
+.\run-lost-temple.cmd --compare            창 두 개. 왼쪽 Original, 오른쪽 Flow. 입력은 양쪽에 똑같이 들어간다
+.\run-lost-temple.cmd --compare --auto     12시 스타트로 자동 이동, 끝나면 화면에 도착 수와 프레임
+.\run-lost-temple.cmd --scenario 8to12 --mode 1    창 하나, Flow 고정
+bwapi\build\bin\flowbench.exe bwapi-run bwapi-run\maps --maps all --seeds 2 --csv out.csv
+```
+
+`flowbench`는 BWAPI도 창도 없이 엔진만 돌린다. 시나리오와 열의 뜻은 `overlay/README.md`.
+
 `run-human.sh` 는 Linux/WSL 용.
 
 ## Git 작업 방식
@@ -191,24 +208,27 @@ git remote add upstream https://github.com/OpenBW/bwapi.git    # bwapi 쪽
 
 ## 다음 세션 체크리스트
 
-시나리오 실행: 저장소 루트에서 `.\run-lost-temple.cmd --scenario 8to12` (서쪽 스타트, 상대 없음, F9 치트 기본 꺼짐). 기본 `.\run-lost-temple.cmd` 는 그대로.
+이미 동작 (코드 + 테스트 + 창 없는 실행):
 
-T5(2026-09-01)에서 확인한 것 — 자세한 증거는 `docs/superpowers/t5-report.md`.
-
-이미 동작 (코드 + 테스트 + Windows에서 로스트템플 창):
-
-- `overlay/build/PathOverlayTests.exe` / `bwapi/build/bin/PathOverlayTests.exe` 전부 통과
-- 성능은 `overlay/build/FollowPerfTests.exe` (PathOverlayTests에 링크하지 않음)
-- Release + `OPENBW_ENABLE_UI=1`: `PathOverlay.dll`, `libOpenBWData.dll`(SDL2), `BWAPILauncher.exe`
+- `bwapi/build/bin/PathOverlayTests.exe` 전부 통과
+- `flowbench` 전 맵·10개 시나리오·시드 2개: 결과 표는 설계 문서에 있다
+- 런처 경로(BWAPI + PathOverlay.dll)에서 로스트템플 8시→12시 드라군 24기: 두 모드 모두 24/24 도착, Flow가 더 빠름
+- Release + `OPENBW_ENABLE_UI=1`: `PathOverlay.dll`, `libOpenBWData.dll`(SDL2), `BWAPILauncher.exe`, `flowbench.exe`
 - 선택 0x09, 우클릭 0x14, A/S/M/H/P, 그룹 0x13, 생산 0x1F, 경로 오버레이(범례·키 O)
 - HUD: 미네랄/가스/인구, 빈 3×3 카드, 미니맵
-- 창 제목 `OpenBW`, 정글 로스트템플, 프로토스 시작 자원 K:50
 
-손으로 아직 안 확인 (다음 세션에서 창을 잡고):
+손으로 아직 안 확인 (창을 잡고 눈으로):
 
-1. 드라군 박스 선택 → 우클릭 이동이 실제로 걷는가
-2. 언덕 꼬임 + 경로 선/말풍선/이전 경로 회색 점선
-3. 게이트웨이 D 드라군, Ctrl+1 그룹
+1. `.\run-lost-temple.cmd --compare --auto` — 창 두 개가 뜨고 제목이 모드 이름인가, 양쪽이 같이 출발하는가
+2. `--compare`에서 한쪽 창의 클릭·키가 다른 창에도 들어가는가
+3. Flow 창에서 유닛을 선택하면 흰 격자 테두리와 `FLOW`가 보이는가, 걷는 모습이 떨리지 않는가
+4. 게이트웨이 D 드라군, Ctrl+1 그룹
+
+Flow에 아직 없는 것 (설계 문서 "넣지 않은 것" 절):
+
+- 이미 멈춘 유닛이나 명령과 무관한 유닛을 비켜 서게 하는 일. 지금은 돌아간다
+- 길이 유닛으로 완전히 막혔을 때 맵 단위로 다른 길을 찾는 일
+- 일꾼, 유닛을 쫓는 이동
 
 아직 없음 (play-ui.md 대비):
 

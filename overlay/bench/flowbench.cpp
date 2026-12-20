@@ -821,7 +821,8 @@ BenchResult run_one(global_state& global, const std::string& maps_dir, const std
 	}
 	if (std::getenv("FLOWBENCH_STATS") && mode == 1) {
 		auto& w = bwgame::state_functions::flow_world();
-		std::fprintf(stderr, "precompute: base %d x %.1fms  grid %d x %.1fms  field %d x %.2fms | searches: reach %d  way %d  park %d\n",
+		std::fprintf(stderr, "map %dx%d tiles | precompute: base %d x %.1fms  grid %d x %.1fms  field %d x %.2fms | searches: reach %d  way %d  park %d\n",
+		             (int)b.game.map_tile_width, (int)b.game.map_tile_height,
 		             w.n_base, w.n_base ? w.ms_base / w.n_base : 0, w.n_grid, w.n_grid ? w.ms_grid / w.n_grid : 0,
 		             w.n_full, w.n_full ? w.ms_full / w.n_full : 0, w.n_reach, w.n_way, w.n_park);
 		std::fprintf(stderr, "profile ms: class+nav %.1f  reach+field %.1f  park %.1f  aim %.1f  neighbors %.1f  blocked+way %.1f  choose %.1f  | total %.1f\n",
@@ -1011,6 +1012,17 @@ int main(int argc, char** argv) {
 	            "arr0", "last0", "mean0", "stop0", "msmax0", "arr1", "last1", "mean1", "stop1", "msmax1", "last%", "mean%");
 	double sum_last[2] = {0, 0}, sum_mean[2] = {0, 0};
 	int rows = 0, wins_last = 0, wins_mean = 0, fails[2] = {0, 0};
+	// The same, scenario by scenario.
+	struct Tally {
+		int rows = 0;
+		int all[2] = {0, 0};       // rows in which every unit arrived
+		int both = 0;              // ... in both modes
+		int wins_last = 0, wins_mean = 0, stop_lower = 0;
+		double last_ratio = 0, mean_ratio = 0;  // flow / original, summed over `both`
+		double ms_avg[2] = {0, 0};
+		double ms_first[2] = {0, 0}, ms_later[2] = {0, 0};  // slowest frame: first second, after it
+	};
+	std::vector<Tally> tally(scens.size() + 1);  // last = all scenarios
 	if (maps.size() == 1 && maps[0] == "all") {
 		// Every melee map directly inside maps_dir.
 		maps.clear();
@@ -1022,7 +1034,8 @@ int main(int argc, char** argv) {
 		std::sort(maps.begin(), maps.end());
 	}
 	for (const auto& map : maps) {
-		for (const auto& sc : scens) {
+		for (size_t sci = 0; sci < scens.size(); ++sci) {
+			const BenchScenario& sc = scens[sci];
 			for (int seed = 0; seed < seeds; ++seed) {
 				if (const char* so = std::getenv("FLOWBENCH_SEED_ONLY")) {
 					if (std::atoi(so) != seed) continue;
@@ -1068,6 +1081,26 @@ int main(int argc, char** argv) {
 					++rows;
 					if (r[1].makespan < r[0].makespan) ++wins_last;
 					if (r[1].mean_arrival < r[0].mean_arrival) ++wins_mean;
+					for (Tally* t : {&tally[sci], &tally.back()}) {
+						++t->rows;
+						const bool all0 = r[0].arrived == r[0].units, all1 = r[1].arrived == r[1].units;
+						t->all[0] += all0;
+						t->all[1] += all1;
+						if (r[1].makespan < r[0].makespan) ++t->wins_last;
+						if (r[1].mean_arrival < r[0].mean_arrival) ++t->wins_mean;
+						if (all0 && all1) {
+							++t->both;
+							t->last_ratio += (double)r[1].makespan / (double)(r[0].makespan ? r[0].makespan : 1);
+							t->mean_ratio += r[1].mean_arrival / (r[0].mean_arrival > 0 ? r[0].mean_arrival : 1);
+							if (r[1].stop_ratio <= r[0].stop_ratio) ++t->stop_lower;
+						}
+						for (int m = 0; m < 2; ++m) {
+							t->ms_avg[m] += r[m].ms_avg;
+							// ms_max covers the whole run; the first second holds the first-use precomputation.
+							if (r[m].ms_max > t->ms_first[m]) t->ms_first[m] = r[m].ms_max;
+							if (r[m].ms_max_run > t->ms_later[m]) t->ms_later[m] = r[m].ms_max_run;
+						}
+					}
 				}
 				std::printf("\n");
 				std::fflush(stdout);
@@ -1081,6 +1114,27 @@ int main(int argc, char** argv) {
 		std::printf("flow faster on last-arrival in %d/%d rows, on mean-arrival in %d/%d rows\n", wins_last, rows, wins_mean, rows);
 	}
 	std::printf("rows with a unit that never arrived: orig=%d flow=%d\n", fails[0], fails[1]);
+	if (rows) {
+		// A row = one map, one scenario, one seed, run in both modes. "earlier"
+		// counts a row for flow when its last (mean) arrival is the earlier one;
+		// a unit that never arrives counts as arriving at the frame limit.
+		// last%% and mean%% are flow's time as a share of the original's, over
+		// the rows in which every unit arrived in both modes.
+		std::printf("\n%-9s %5s | %-13s | %-13s | %-13s | %-9s | %-13s | %-23s\n", "scenario", "rows", "all arrived", "flow earlier",
+		            "flow / orig", "stops", "ms per frame", "slowest frame, flow ms");
+		std::printf("%-9s %5s | %6s %6s | %6s %6s | %6s %6s | %9s | %6s %6s | %11s %11s\n", "", "", "orig", "flow", "last", "mean",
+		            "last%", "mean%", "flow<=orig", "orig", "flow", "whole run", "after 1st s");
+		for (size_t i = 0; i < tally.size(); ++i) {
+			const Tally& t = tally[i];
+			if (!t.rows) continue;
+			char stops[24];
+			std::snprintf(stops, sizeof(stops), "%d/%d", t.stop_lower, t.both);
+			std::printf("%-9s %5d | %6d %6d | %6d %6d | %6.1f %6.1f | %9s | %6.3f %6.3f | %11.1f %11.1f\n",
+			            i + 1 == tally.size() ? "ALL" : scens[i].name, t.rows, t.all[0], t.all[1], t.wins_last, t.wins_mean,
+			            t.both ? 100.0 * t.last_ratio / t.both : 0.0, t.both ? 100.0 * t.mean_ratio / t.both : 0.0, stops,
+			            t.ms_avg[0] / t.rows, t.ms_avg[1] / t.rows, t.ms_first[1], t.ms_later[1]);
+		}
+	}
 	if (cf) std::fclose(cf);
 	return 0;
 }

@@ -1,7 +1,9 @@
 # Path-follow modes (selectable sets)
 
 Date: 2026-09-04
-Status: approved for orchestration
+Status: **superseded** by [2026-12-20-flow-follow-design.md](2026-12-20-flow-follow-design.md)
+
+> 이 문서는 지나간 설계다. 모드는 이제 Original과 Flow 둘뿐이고, 여기 적힌 9개 모드와 `overlay/follow/follow_*.h` 구현, `FollowPerfTests`는 저장소에서 지웠다. 기록으로만 남긴다.
 
 Compare path-**follow** algorithms on the same Lost Temple dragoon scenario. Search (region A* + contour A*) stays original. Only the body that chases `short_path` / handles local crowding is swappable. Original Brood War FollowPath remains the default and the YouTube baseline.
 
