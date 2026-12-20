@@ -1,31 +1,39 @@
 # Launch PathOverlay + Lost Temple. No MPQ in git — runtime is outside the repo.
 # Usage: from repo root  .\overlay\run-lost-temple.ps1
 #        or double-click overlay\run-lost-temple.cmd
-# Compare (watch, window stays open):
-#   .\run-lost-temple.cmd --cell A --watch
-# Two windows side by side. A is the original path, B is the navmesh path.
-#   .\run-lost-temple.cmd --cell A,B --watch
+#
+#   --scenario 8to12   24 dragoons at the 8 o'clock start
+#   --mode 0|1         lock this window to one follow mode (0 original, 1 flow)
+#   --compare          two windows side by side, the same game in both:
+#                      left = original, right = flow. What you click in the
+#                      window that has the focus is done in the other too.
+#   --auto             with --scenario or --compare: the dragoons are sent to
+#                      the 12 o'clock start by themselves, and the result is
+#                      written on the screen
+#
+#   .\run-lost-temple.cmd --compare
+#   .\run-lost-temple.cmd --compare --auto
 
 $ErrorActionPreference = "Stop"
 
-# Parent shells often keep leftover compare/follow env from earlier runs.
-# That turns a normal launch into a headless harness that leaveGame()s immediately.
+# Parent shells often keep leftover env from earlier runs. A leftover
+# BW_PATHING_REACH_TEST=1 turns a normal launch into a headless run that
+# leaves the game at once.
 foreach ($k in @(
-    "BW_PATHING_COMPARE",
-    "BW_PATHING_COMPARE_WATCH",
-    "BW_PATHING_COMPARE_CELL",
-    "BW_PATHING_COMPARE_OUT",
-    "BW_PATHING_COMPARE_SCENARIO",
     "BW_PATHING_MIRROR",
     "BW_PATHING_FOLLOW_MODE",
-    "BW_PATHING_SCENARIO"
+    "BW_PATHING_SCENARIO",
+    "BW_PATHING_REACH_TEST",
+    "BW_PATHING_REACH_OUT",
+    "BW_PATHING_SQUADS"
   )) {
   Remove-Item "Env:$k" -ErrorAction SilentlyContinue
 }
 
 $scenario = $null
-$cells = @()
-$watch = $false
+$mode = $null
+$compare = $false
+$auto = $false
 $forward = @()
 for ($i = 0; $i -lt $args.Count; $i++) {
   if ($args[$i] -eq "--scenario" -and ($i + 1) -lt $args.Count) {
@@ -33,46 +41,32 @@ for ($i = 0; $i -lt $args.Count; $i++) {
     $i++
     continue
   }
-  if ($args[$i] -eq "--cell" -and ($i + 1) -lt $args.Count) {
-    foreach ($part in ([string]$args[$i + 1] -split ",")) {
-      $c = $part.Trim().ToUpper()
-      if ($c -and $c -ne "A" -and $c -ne "B") {
-        throw "cell is A or B only, got $c"
-      }
-      if ($c) { $cells += $c }
+  if ($args[$i] -eq "--mode" -and ($i + 1) -lt $args.Count) {
+    $mode = [string]$args[$i + 1]
+    if ($mode -ne "0" -and $mode -ne "1") {
+      throw "mode is 0 (original) or 1 (flow), got $mode"
     }
     $i++
     continue
   }
-  if ($args[$i] -eq "--watch") {
-    $watch = $true
+  if ($args[$i] -eq "--compare") {
+    $compare = $true
+    continue
+  }
+  if ($args[$i] -eq "--auto") {
+    $auto = $true
     continue
   }
   $forward += $args[$i]
 }
-if ($cells.Count -ge 2) {
-  $watch = $true
+if ($compare -and -not $scenario) {
+  $scenario = "8to12"
 }
-if ($watch -and $cells.Count -eq 0) {
-  $cells = @("A")
+if ($auto -and -not $scenario) {
+  throw "--auto needs --scenario 8to12 or --compare"
 }
-
 if ($scenario) {
-  $env:BW_PATHING_SCENARIO = $scenario
   Write-Host "scenario $scenario"
-} else {
-  Remove-Item Env:BW_PATHING_SCENARIO -ErrorAction SilentlyContinue
-}
-if ($cells.Count -gt 0) {
-  $env:BW_PATHING_COMPARE = "1"
-  Write-Host ("compare cell " + ($cells -join ","))
-}
-if ($watch) {
-  $env:BW_PATHING_COMPARE = "1"
-  $env:BW_PATHING_COMPARE_WATCH = "1"
-  Write-Host "compare watch (window stays open, normal speed)"
-} else {
-  Remove-Item Env:BW_PATHING_COMPARE_WATCH -ErrorAction SilentlyContinue
 }
 
 $overlayDir = $PSScriptRoot
@@ -121,9 +115,7 @@ $env:OPENBW_MPQ_LIST_FILE = Join-Path $run "Starcraft BW.txt"
 $env:OPENBW_MPQ_BASES = "BrooDat.mpq,StarDat.mpq"
 $env:OPENBW_MPQ_PATCHES = "Patch_rt.mpq"
 
-$noEnemy = [bool]($scenario -or $cells.Count -gt 0 -or $watch)
-$outDir = Join-Path $repo "overlay\compare-out"
-New-Item -ItemType Directory -Force -Path $outDir | Out-Null
+$noEnemy = [bool]$scenario
 
 function Start-ChildGame([string]$exe, [hashtable]$extraEnv) {
   # Start-Process uses ShellExecute by default, which drops $env: so the
@@ -150,7 +142,7 @@ function Start-ChildGame([string]$exe, [hashtable]$extraEnv) {
   return $p
 }
 
-function Start-GameInstance([string]$label, [int]$index, [int]$total, [bool]$foreground) {
+function Start-GameInstance([string]$label, [string]$lockMode, [int]$index, [int]$total, [bool]$foreground) {
   $stamp = if ($total -gt 1) { "{0}-{1}-{2}" -f $label, $PID, $index } else { "{0}-{1}" -f $label, $PID }
   $inst = Join-Path $run ("instances\" + $stamp)
   Copy-InstanceFiles $inst
@@ -163,18 +155,16 @@ function Start-GameInstance([string]$label, [int]$index, [int]$total, [bool]$for
     OPENBW_MPQ_PATCHES = "Patch_rt.mpq"
     SDL_VIDEO_WINDOW_POS = ("{0},40" -f (40 + $index * 840))
   }
-  if ($label -eq "A" -or $label -eq "B") {
-    $childEnv["BW_PATHING_COMPARE"] = "1"
-    $childEnv["BW_PATHING_COMPARE_CELL"] = $label
-    $childEnv["BW_PATHING_COMPARE_OUT"] = Join-Path $outDir ("s1-{0}.json" -f $label)
-    if ($watch) { $childEnv["BW_PATHING_COMPARE_WATCH"] = "1" }
-    if ($label -eq "B") {
-      $childEnv["BW_PATHING_FOLLOW_MODE"] = "1"
-      Write-Host "cell B path=navmesh (locked)"
-    }
+  if ($lockMode) {
+    $childEnv["BW_PATHING_FOLLOW_MODE"] = $lockMode
+    Write-Host ("{0}: follow mode {1} (locked)" -f $label, $lockMode)
   }
-  if ($total -gt 1) { $childEnv["BW_PATHING_MIRROR"] = "1" }
+  if ($total -gt 1) {
+    $childEnv["BW_PATHING_MIRROR"] = "1"
+    $childEnv["BW_PATHING_SQUADS"] = "1"
+  }
   if ($scenario) { $childEnv["BW_PATHING_SCENARIO"] = $scenario }
+  if ($auto) { $childEnv["BW_PATHING_REACH_TEST"] = "watch" }
   foreach ($k in $childEnv.Keys) {
     Set-Item -Path ("Env:" + $k) -Value $childEnv[$k]
   }
@@ -193,16 +183,14 @@ function Start-GameInstance([string]$label, [int]$index, [int]$total, [bool]$for
 
 Set-Location $run
 
-if ($cells.Count -ge 2) {
+if ($compare) {
   $procs = @()
-  for ($i = 0; $i -lt $cells.Count; $i++) {
-    $procs += Start-GameInstance $cells[$i] $i $cells.Count $false
-  }
-  Write-Host ("opened {0} windows. Close them when done." -f $procs.Count)
+  $procs += Start-GameInstance "original" "0" 0 2 $false
+  $procs += Start-GameInstance "flow" "1" 1 2 $false
+  Write-Host "opened 2 windows: left original, right flow. Close them when done."
   $procs | Wait-Process
   exit 0
 }
 
-$label = if ($cells.Count -eq 1) { $cells[0] } else { "play" }
-$code = Start-GameInstance $label 0 1 $true
+$code = Start-GameInstance "play" $mode 0 1 $true
 exit $code

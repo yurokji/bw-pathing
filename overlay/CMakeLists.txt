@@ -14,13 +14,8 @@ add_executable(PathOverlayTests
   tests/test_play_path.cpp
   tests/test_play_ttf.cpp
   tests/test_play_scenario.cpp
-  tests/test_follow.cpp
-  tests/test_follow_bind.cpp
-  tests/test_follow_original.cpp
+  tests/test_follow_mode.cpp
   tests/test_follow_reach.cpp
-  tests/test_navmesh.cpp
-  tests/test_slot_assigner.cpp
-  tests/test_compare_planner.cpp
   tests/test_play_mirror.cpp
   tests/test_flow.cpp
 )
@@ -43,16 +38,23 @@ endif()
 enable_testing()
 add_test(NAME PathOverlayTests COMMAND PathOverlayTests)
 
-add_executable(FollowPerfTests
-  tests/test_follow_perf.cpp
+# Headless comparison of the two follow modes on scripted orders. Runs the
+# engine without BWAPI or a window; needs the game's MPQ files and maps at
+# run time (see overlay/README.md).
+add_executable(flowbench
+  bench/flowbench.cpp
 )
-target_include_directories(FollowPerfTests PRIVATE
+set_target_properties(flowbench PROPERTIES CXX_STANDARD 17)
+target_include_directories(flowbench PRIVATE
   ${CMAKE_CURRENT_SOURCE_DIR}
+  ${CMAKE_CURRENT_SOURCE_DIR}/../openbw
 )
-if(MSVC)
-  target_compile_options(FollowPerfTests PRIVATE /W4)
-else()
-  target_compile_options(FollowPerfTests PRIVATE -Wall -Wextra)
+target_compile_definitions(flowbench PRIVATE BW_PATHING_PLAY_UI)
+if (WIN32)
+  target_link_libraries(flowbench ws2_32 mswsock)
+endif()
+if(NOT MSVC)
+  target_compile_options(flowbench PRIVATE -O2)
 endif()
 
 if (TARGET BWAPILIB)

@@ -622,11 +622,11 @@ int run_play_input_tests() {
     expect_eq(in.cheat_sandbox ? 1 : 0, 0, "F6 must not enable cheat");
     expect_eq(static_cast<int>(in.handle_follow_cycle()), static_cast<int>(PlayAction::FollowCycle),
               "F6 cycles global");
-    expect_eq((int)in.follow_default, (int)FollowNavmesh, "F6 first press is Navmesh");
+    expect_eq((int)in.follow_default, (int)FollowFlow, "F6 first press is Flow");
     expect_eq(in.step_mode ? 1 : 0, 0, "F6 leaves F8 step unchanged");
     expect_eq(in.cheat_sandbox ? 1 : 0, 0, "F6 leaves F9 cheat unchanged");
     in.handle_follow_cycle();
-    expect_eq((int)in.follow_default, (int)FollowOriginal, "F6 wraps mesh -> orig");
+    expect_eq((int)in.follow_default, (int)FollowOriginal, "F6 wraps flow -> orig");
     expect_eq(static_cast<int>(in.handle_follow_apply()), static_cast<int>(PlayAction::FollowApply),
               "Shift+F6 apply");
     expect_eq((int)in.follow_default, (int)FollowOriginal, "Shift+F6 does not cycle global");
@@ -640,30 +640,30 @@ int run_play_input_tests() {
       ++g_play_fails;
     }
     const int same[2] = {(int)FollowOriginal, (int)FollowOriginal};
-    play_follow_hud_line(line, 32, FollowNavmesh, same, 2);
+    play_follow_hud_line(line, 32, FollowFlow, same, 2);
     if (std::strcmp(line, "F6 FOLLOW 0 orig") != 0) {
       std::printf("FAIL: HUD same sel shows unit mode: got '%s'\n", line);
       ++g_play_fails;
     }
-    play_follow_hud_line(line, 32, FollowNavmesh, same, 2, 1);
-    if (std::strcmp(line, "F6 FOLLOW 1 mesh") != 0) {
-      std::printf("FAIL: locked HUD shows global mesh: got '%s'\n", line);
+    play_follow_hud_line(line, 32, FollowFlow, same, 2, 1);
+    if (std::strcmp(line, "F6 FOLLOW 1 flow") != 0) {
+      std::printf("FAIL: locked HUD shows global flow: got '%s'\n", line);
       ++g_play_fails;
     }
-    const int mixed[2] = {(int)FollowOriginal, (int)FollowNavmesh};
-    play_follow_hud_line(line, 32, FollowNavmesh, mixed, 2);
-    if (std::strcmp(line, "F6 FOLLOW 1 mesh") != 0) {
-      std::printf("FAIL: HUD mixed sel shows picker: got '%s' want 'F6 FOLLOW 1 mesh'\n", line);
+    const int mixed[2] = {(int)FollowOriginal, (int)FollowFlow};
+    play_follow_hud_line(line, 32, FollowFlow, mixed, 2);
+    if (std::strcmp(line, "F6 FOLLOW 1 flow") != 0) {
+      std::printf("FAIL: HUD mixed sel shows picker: got '%s' want 'F6 FOLLOW 1 flow'\n", line);
       ++g_play_fails;
     }
     {
       PlayInput g;
       g.handle_follow_cycle(1, 11);
-      expect_eq((int)g.follow_default, (int)FollowNavmesh, "new group F6 goes to Navmesh");
+      expect_eq((int)g.follow_default, (int)FollowFlow, "new group F6 goes to Flow");
       g.handle_follow_cycle(1, 11);
       expect_eq((int)g.follow_default, (int)FollowOriginal, "same group F6 wraps to orig");
       g.handle_follow_cycle(1, 22);
-      expect_eq((int)g.follow_default, (int)FollowNavmesh, "other group F6 goes to Navmesh");
+      expect_eq((int)g.follow_default, (int)FollowFlow, "other group F6 goes to Flow");
     }
   }
 

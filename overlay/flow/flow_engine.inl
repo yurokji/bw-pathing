@@ -431,7 +431,7 @@ int follow_mode_of(const unit_t* u) const {
 // Flow covers ground units walking to a point. Workers keep their own
 // mining rules, and chasing a moving unit stays with the original code.
 bool flow_unit(const unit_t* u) const {
-	if (follow_mode_of(u) != (int)FollowNavmesh) return false;
+	if (follow_mode_of(u) != (int)FollowFlow) return false;
 	if (!u_ground_unit(u) || ut_worker(u) || ut_building(u)) return false;
 	if (u->move_target.unit) return false;
 	return true;

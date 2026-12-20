@@ -53,13 +53,8 @@ int run_play_input_tests();
 int run_play_path_tests();
 int run_play_ttf_tests();
 int run_play_scenario_tests();
-int run_follow_tests();
-int run_follow_bind_tests();
-int run_follow_original_tests();
+int run_follow_mode_tests();
 int run_follow_reach_tests();
-int run_navmesh_tests();
-int run_slot_assigner_tests();
-int run_compare_planner_tests();
 int run_play_mirror_tests();
 int run_flow_tests();
 
@@ -139,13 +134,8 @@ int main() {
   g_fails += run_play_path_tests();
   g_fails += run_play_ttf_tests();
   g_fails += run_play_scenario_tests();
-  g_fails += run_follow_tests();
-  g_fails += run_follow_bind_tests();
-  g_fails += run_follow_original_tests();
+  g_fails += run_follow_mode_tests();
   g_fails += run_follow_reach_tests();
-  g_fails += run_navmesh_tests();
-  g_fails += run_slot_assigner_tests();
-  g_fails += run_compare_planner_tests();
   g_fails += run_play_mirror_tests();
   g_fails += run_flow_tests();
 
