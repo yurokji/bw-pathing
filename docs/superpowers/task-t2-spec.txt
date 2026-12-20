@@ -1,0 +1,29 @@
+TASK T2: Play UI core — HUD, input queue, select packets, right-click default order, A/S/M/H/P/Esc.
+
+Depends on T1 (overlay/play_commands.* exists).
+Workspace: C:\Users\yurok\dev\bw-pathing current worktree. Do not create another worktree.
+Read: docs/play-ui.md sections 2-8, 13-16; openbw/ui/ui.h (selection + mouse); bwapi/bwapi/OpenBWData/BW/BWData.cpp (ui_wrapper, QueueCommand, getMouseState stub); bwapi/bwapi/BWAPI/Source/BW/OrderTypes.h.
+
+GOAL: Human can select units and right-click them to walk, plus A/S/M/H/P/Esc, with a basic HUD. Wheel-click pans. Plus/minus change speed. Remove replay keys p/a/z that steal Attack/Patrol.
+
+ARCHITECTURE (do not invent another):
+- Mouse events stay in OpenBW UI thread.
+- Enqueue BW action bytes to the game thread; consume via the same path as Game::QueueCommand -> input_action.
+- Reuse BW::Orders packet layouts (Select 0x09, RightClick 0x14, Attack 0x15, Stop 0x1A, Hold 0x2B).
+- Visual current_selection stays for circles; ALSO send Select packets so action_st.selection matches.
+- Empty ground left-click does NOT deselect (classic BW).
+- Right-click is default order, NOT pan. Pan = screen edge (already), arrows (already), minimap left-click (already), middle-mouse drag (add).
+- Minimap right-click = default order at that map position.
+- HUD overlay (not pixel-perfect 640x480 console): top-right minerals/gas/supply; bottom-right 3x3 command card with hotkey letters from play_button_for_hotkey; bottom-center selected unit name + hp. Use existing palette drawing helpers in ui.h.
+- Human AI module: overlay PathOverlay DLL that only enableFlag(UserInput) so BWAPILauncher has a module. Copy/build into C:\Users\yurok\dev\bwapi-run\bwapi-data\AI\ and document a local ini snippet (do not commit MPQ). Prefer overlay/bwapi-overlay.ini.example.
+
+BUILD (Windows MinGW):
+  PATH = C:\msys64\mingw64\bin;C:\msys64\usr\bin
+  cmake -S bwapi -B bwapi/build -DCMAKE_BUILD_TYPE=Release -DOPENBW_DIR=<repo>/openbw -DOPENBW_ENABLE_UI=1 -G Ninja
+  cmake --build bwapi/build
+Keep overlay PathOverlayTests passing.
+
+VERIFY: tests pass; full BWAPI+UI Release build succeeds. If launcher cannot run here, leave ini example and report blocker.
+
+Do not commit mpq/scm. Do not add virtuals to BWAPI::UnitInterface.
+worker_done must include files-modified, build/test commands, and remaining risks.

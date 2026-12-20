@@ -1,0 +1,16 @@
+TASK T3: Build/train/control groups.
+
+Depends on T2 play UI core.
+Workspace: C:\Users\yurok\dev\bw-pathing current worktree. Do not create another worktree.
+Read docs/play-ui.md sections 5, 7, 9-13.
+
+GOAL:
+- B / V enter build menus using overlay/play_commands tables.
+- Place mode: ghost on cursor, left-click issues MakeBuilding 0x0C, Esc/right-click cancel.
+- Production keys: Nexus E Probe, Gateway D Dragoon, Barracks M Marine (Train 0x1F).
+- Control groups: Ctrl+1-0 assign (0x13 sub=0), 1-0 recall (sub=1), Shift+1-0 add (sub=2). Double-tap number centers camera. Key 1 -> group_n 0, key 0 -> group_n 9.
+- Rally R targeting for factories/hatch/gateway.
+
+VERIFY: PathOverlayTests still pass; BWAPI+UI Release rebuild succeeds.
+Do not commit mpq/scm. No new UnitInterface virtuals.
+worker_done: files-modified, test evidence, remaining gaps vs play-ui.md.

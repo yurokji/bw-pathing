@@ -9,6 +9,9 @@
 /run/
 /bwapi-run/
 
+# Old upstream clones. Not the build. The forks in /openbw and /bwapi are.
+/_upstream/
+
 # Build
 build/
 **/build/
@@ -35,3 +38,8 @@ compile_commands.json
 .vscode/
 *.swp
 .DS_Store
+
+# Run outputs
+/overlay/compare-out/
+/overlay/reach-out/
+/overlay/bench-out/

@@ -1,0 +1,38 @@
+TASK T4: Path overlay + state bubbles + remaining specials.
+
+Depends on T3.
+Workspace: C:\Users\yurok\dev\bw-pathing current worktree. Do not create another worktree.
+READ FIRST: docs/play-ui.md section 15 (updated), docs/path-follow-explained.html terms, docs/PLAN.md colors, overlay/README.md.
+
+GOAL — overlay must make engine pathing readable for a YouTube explanation, not pretty sprites.
+
+1) Path geometry on selected units
+   - Collision box in state color.
+   - Destination dotted line ending in a small X.
+   - short_path: each waypoint a small circle; each segment a SHORT polyline of a slightly different brightness so segments do not melt into one ribbon. Past waypoints (index < current) dimmer.
+   - NEXT waypoint: largest circle + short arrow.
+   - START: hollow circle + "S" at path->source / first remaining point.
+   - END: filled circle + "E" at path->destination / last short_path point.
+   - long_path region centers: faint diamonds; current region brighter.
+   - collision counter number beside the box.
+
+2) Previous path vs new path (toggle, default ON for selected units, key O)
+   - Per unit, keep one previous snapshot when creation_frame changes.
+   - Old path: grey dashed, small s/e. New path: state-color solid, S/E. New draws on top.
+   - No previous snapshot => do not draw a ghost.
+
+3) Speech bubble on the PRIMARY selected unit (first in selection / last left-clicked)
+   - Above the unit: symbol + Korean caption from play-ui.md 15.3 table + one stats line "막힘=n  나이=t/150".
+   - Caption is NOT the raw enum name. Combine movement_state + collision counter + path age:
+     옆걸음 / 지형에 막힘 / 쿵 (유닛) / 앞기에 막혀 대기 / 추종·앞기 대기 / 다시 짜기 / 나이 150, 목록 폐기 후 재탐색 / 추종 / 도착 처리.
+   - Other selected units: symbol only, no full bubble.
+   - Legend near minimap: symbol + caption; also toggled with O.
+
+4) Data: BW::Unit path snapshot accessors in OpenBWData BWData.h/.cpp. Do NOT add virtuals to BWAPI::UnitInterface. Draw from OpenBW UI using BW::Unit.
+
+5) Cheap remaining specials: Siege E, Stim T, Burrow U, Cloak C. List skipped spells in worker_done.
+
+TESTS: add overlay tests for caption/symbol mapping (pure function: state+counter+age -> caption id). Keep PathOverlayTests passing. BWAPI+UI Release build succeeds.
+
+Do not commit mpq/scm.
+worker_done: files-modified, how to see overlay (O key, selection), skipped spells.

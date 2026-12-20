@@ -1,0 +1,16 @@
+; Local launcher snippet for the PathOverlay human-play module.
+; Copy the built PathOverlay.dll into bwapi-data/AI (outside this repo).
+; Do not commit MPQ, maps, or a machine-specific bwapi.ini.
+
+[ai]
+ai = bwapi-data/AI/PathOverlay.dll
+
+[auto_menu]
+auto_menu = SINGLE_PLAYER
+map = maps/(4)Lost Temple.scm
+race = Protoss
+; 0 closes the match immediately (melee victory with no opponent).
+enemy_count = 1
+enemy_race = Zerg
+auto_restart = OFF
+game_type = MELEE

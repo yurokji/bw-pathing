@@ -1,0 +1,14 @@
+TASK T5: Integration verification.
+
+Depends on T4.
+Workspace: C:\Users\yurok\dev\bw-pathing current worktree.
+
+RUN:
+1) overlay PathOverlayTests
+2) cmake --build bwapi/build Release with OPENBW_ENABLE_UI=1
+3) Confirm PathOverlay module exists and overlay/bwapi-overlay.ini.example is valid
+4) If possible, launch C:\Users\yurok\dev\bwapi-run BWAPILauncher with Lost Temple; otherwise document exact commands and why launch failed
+5) Update docs/PLAN.md next-session checklist with what actually works
+6) grep the play-ui.md must-have list (select, rclick move, A/S/M/H/P, groups, train, path overlay) against the code and report gaps honestly
+
+Do not commit mpq. worker_done outcome failed if tests or Release build fail; succeeded only with evidence.
