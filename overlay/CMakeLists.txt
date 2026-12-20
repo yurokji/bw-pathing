@@ -22,6 +22,7 @@ add_executable(PathOverlayTests
   tests/test_slot_assigner.cpp
   tests/test_compare_planner.cpp
   tests/test_play_mirror.cpp
+  tests/test_flow.cpp
 )
 
 target_include_directories(PathOverlayTests PRIVATE

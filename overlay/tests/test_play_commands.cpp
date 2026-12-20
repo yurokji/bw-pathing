@@ -61,6 +61,7 @@ int run_navmesh_tests();
 int run_slot_assigner_tests();
 int run_compare_planner_tests();
 int run_play_mirror_tests();
+int run_flow_tests();
 
 int main() {
   expect_kind(kDragoon, 'A', PlayCmdKind::Attack, "Dragoon A");
@@ -146,6 +147,7 @@ int main() {
   g_fails += run_slot_assigner_tests();
   g_fails += run_compare_planner_tests();
   g_fails += run_play_mirror_tests();
+  g_fails += run_flow_tests();
 
   if (g_fails == 0) {
     std::printf("PathOverlayTests: all passed\n");
