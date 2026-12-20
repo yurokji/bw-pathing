@@ -156,6 +156,16 @@ std::vector<BenchScenario> all_scenarios() {
 		v.push_back(s);
 	}
 	{
+		// An army: eight squads at once.
+		BenchScenario s;
+		s.name = "eight96";
+		for (int i = 0; i < 8; ++i) {
+			s.squads.push_back(squad(UnitTypes::Protoss_Dragoon, 12, 0, i));
+			s.orders.push_back(order(8, i, 1));
+		}
+		v.push_back(s);
+	}
+	{
 		// Units that have nothing to do with the order stand on the road.
 		BenchScenario s;
 		s.name = "bystand";
@@ -356,11 +366,97 @@ struct BenchRun {
 		return false;
 	}
 
+	// Unwalkable 8px tiles of the map as sums, so that a box is one lookup.
+	std::vector<int> unwalk_sum;
+	int unwalk_w = 0, unwalk_h = 0;
+	bool box_walkable(int x0, int y0, int x1, int y1) {
+		if (unwalk_sum.empty()) {
+			unwalk_w = (int)game.map_width / 8;
+			unwalk_h = (int)game.map_height / 8;
+			unwalk_sum.assign((size_t)(unwalk_w + 1) * (size_t)(unwalk_h + 1), 0);
+			for (int ty = 0; ty < unwalk_h; ++ty) {
+				int row = 0;
+				for (int tx = 0; tx < unwalk_w; ++tx) {
+					row += f.is_walkable(xy{tx * 8, ty * 8}) ? 0 : 1;
+					unwalk_sum[(size_t)(ty + 1) * (size_t)(unwalk_w + 1) + (size_t)(tx + 1)] =
+					    unwalk_sum[(size_t)ty * (size_t)(unwalk_w + 1) + (size_t)(tx + 1)] + row;
+				}
+			}
+		}
+		if (x0 < 0 || y0 < 0 || x1 >= unwalk_w * 8 || y1 >= unwalk_h * 8) return false;
+		auto at = [&](int tx, int ty) { return unwalk_sum[(size_t)ty * (size_t)(unwalk_w + 1) + (size_t)tx]; };
+		const int a0 = x0 / 8, b0 = y0 / 8, a1 = x1 / 8 + 1, b1 = y1 / 8 + 1;
+		return at(a1, b1) - at(a0, b1) - at(a1, b0) + at(a0, b0) == 0;
+	}
+
+	// With `extra` standing there too, can a box `margin` pixels larger on
+	// every side than this unit still be walked from a to z? Pixel by pixel,
+	// so nothing gets through a gap by the length of its step, and with the
+	// margin, so the gap is one a unit can use without hitting it to the
+	// pixel. Looked at in a window around the two points: a thing between
+	// them that leaves a way round it there leaves the road open.
+	bool road_open(const unit_type_t* ut, xy a, xy z, int margin, const std::vector<rect>& extra) {
+		const int pad = 256;
+		const int x0 = std::max(0, std::min(a.x, z.x) - pad), y0 = std::max(0, std::min(a.y, z.y) - pad);
+		const int x1 = std::min((int)game.map_width - 1, std::max(a.x, z.x) + pad);
+		const int y1 = std::min((int)game.map_height - 1, std::max(a.y, z.y) + pad);
+		const int w = x1 - x0 + 1, h = y1 - y0 + 1;
+		const int l = ut->dimensions.from.x + margin, u = ut->dimensions.from.y + margin;
+		const int r = ut->dimensions.to.x + margin, d = ut->dimensions.to.y + margin;
+		std::vector<uint8_t> ok((size_t)w * (size_t)h, 0);
+		for (int y = 0; y < h; ++y) {
+			for (int x = 0; x < w; ++x) ok[(size_t)y * (size_t)w + (size_t)x] = box_walkable(x0 + x - l, y0 + y - u, x0 + x + r, y0 + y + d) ? 1 : 0;
+		}
+		auto close = [&](const rect& bb) {
+			// Centers on which the box would overlap this one.
+			const int cx0 = std::max(x0, bb.from.x - r), cy0 = std::max(y0, bb.from.y - d);
+			const int cx1 = std::min(x1, bb.to.x + l), cy1 = std::min(y1, bb.to.y + u);
+			for (int y = cy0; y <= cy1; ++y) {
+				for (int x = cx0; x <= cx1; ++x) ok[(size_t)(y - y0) * (size_t)w + (size_t)(x - x0)] = 0;
+			}
+		};
+		for (const rect& bb : extra) close(bb);
+		for (unit_t* o : ptr(st.visible_units)) {
+			if (!o->sprite || f.u_flying(o) || o->unit_finder_bounding_box.to.x < 0) continue;
+			close(o->unit_finder_bounding_box);
+		}
+		auto nearest = [&](xy p, int* out) {
+			for (int rad = 0; rad <= 40; ++rad) {
+				for (int dy = -rad; dy <= rad; ++dy) {
+					for (int dx = -rad; dx <= rad; ++dx) {
+						if (std::abs(dx) != rad && std::abs(dy) != rad) continue;
+						const int x = p.x + dx - x0, y = p.y + dy - y0;
+						if (x < 0 || y < 0 || x >= w || y >= h || !ok[(size_t)y * (size_t)w + (size_t)x]) continue;
+						*out = y * w + x;
+						return true;
+					}
+				}
+			}
+			return false;
+		};
+		int from = 0, to = 0;
+		if (!nearest(a, &from) || !nearest(z, &to)) return false;
+		std::vector<int> queue;
+		queue.push_back(from);
+		ok[(size_t)from] = 2;
+		for (size_t qi = 0; qi < queue.size(); ++qi) {
+			const int c = queue[qi];
+			if (c == to) return true;
+			const int cx = c % w, cy = c / w;
+			const int nb[4] = {cx > 0 ? c - 1 : -1, cx + 1 < w ? c + 1 : -1, cy > 0 ? c - w : -1, cy + 1 < h ? c + w : -1};
+			for (int n : nb) {
+				if (n < 0 || ok[(size_t)n] != 1) continue;
+				ok[(size_t)n] = 2;
+				queue.push_back(n);
+			}
+		}
+		return false;
+	}
+
 	// One dragoon walks from a to z the original way. Where it was every
 	// eighth frame; empty when it does not get there. The scenarios that put
-	// things on the road use it to find the road, and to make sure the road
-	// is still open with those things on it. It is the same walk whichever
-	// mode the run is for.
+	// things on the road use it to find the road. It is the same walk
+	// whichever mode the run is for.
 	std::vector<xy> probe(xy a, xy z) {
 		std::vector<xy> track;
 		const unit_type_t* ut = f.get_unit_type(UnitTypes::Protoss_Dragoon);
@@ -437,27 +533,60 @@ BenchResult run_one(global_state& global, const std::string& maps_dir, const std
 			rs = rs * 1664525u + 1013904223u;
 			return (int)((rs >> 16) % 41) - 20;
 		};
+		// Nothing put on the road may close it: with the thing there, a box
+		// four pixels larger than a dragoon on every side still has to get
+		// from the road before it to the road after it.
+		const unit_type_t* goon = b.f.get_unit_type(UnitTypes::Protoss_Dragoon);
+		auto open_with = [&](size_t k, size_t span, const std::vector<rect>& extra) {
+			const xy before = track[k > span ? k - span : 0];
+			const xy after = track[std::min(track.size() - 1, k + span)];
+			return b.road_open(goon, before, after, 4, extra);
+		};
 		const unit_type_t* zealot = b.f.get_unit_type(UnitTypes::Protoss_Zealot);
 		for (int i = 0; i < tmpl.bystanders; ++i) {
 			const double at = 0.2 + 0.6 * ((double)i + 0.5) / (double)tmpl.bystanders;
-			xy p = track[(size_t)(at * (double)(track.size() - 1))];
-			p.x += rnd();
-			p.y += rnd();
-			xy q;
-			if (b.free_spot(zealot, p, a, &q) && b.f.trigger_create_unit(zealot, q, 0)) ++n_bystanders;
+			const size_t k = (size_t)(at * (double)(track.size() - 1));
+			for (int attempt = 0; attempt < 4; ++attempt) {
+				xy p = track[k];
+				p.x += rnd();
+				p.y += rnd();
+				xy q;
+				if (!b.free_spot(zealot, p, a, &q)) continue;
+				if (!open_with(k, 6, {rect{q - zealot->dimensions.from, q + zealot->dimensions.to}})) continue;
+				if (!b.f.trigger_create_unit(zealot, q, 0)) continue;
+				++n_bystanders;
+				break;
+			}
+		}
+		if (tmpl.bystanders > 0 && n_bystanders == 0) {
+			res.skip = "nobystander";
+			return res;
 		}
 		const unit_type_t* depot = b.f.get_unit_type(UnitTypes::Terran_Supply_Depot);
+		std::vector<rect> build_boxes;
 		for (int i = 0; i < tmpl.builds; ++i) {
-			// The first place at or after this point of the road where one can be built.
+			// The first place at or after this point of the road where one
+			// can be built and leaves the road open.
 			const double at = 0.4 + 0.45 * (double)i / (double)(tmpl.builds > 1 ? tmpl.builds - 1 : 1);
 			for (size_t k = (size_t)(at * (double)(track.size() - 1)); k + 8 < track.size(); ++k) {
-				unit_t* bu = b.f.trigger_create_unit(depot, track[k], 0);
-				if (!bu) continue;
+				// Where the engine would put it: on the tile grid.
+				const xy tl = track[k] - depot->placement_size / 2;
+				const xy pos = tl / 32 * 32 + depot->placement_size / 2;
+				if (!b.f.can_place_building(nullptr, 0, depot, pos, true, false)) continue;
+				const rect box{pos - depot->dimensions.from, pos + depot->dimensions.to};
+				bool crowded = false;
+				for (const rect& o : build_boxes) {
+					crowded = crowded || (o.from.x - 96 <= box.to.x && o.to.x + 96 >= box.from.x && o.from.y - 96 <= box.to.y && o.to.y + 96 >= box.from.y);
+				}
+				if (crowded) continue;
+				std::vector<rect> with = build_boxes;
+				with.push_back(box);
+				if (!open_with(k, 10, with)) continue;
 				BenchBuild bd;
 				bd.frame = 40 + 150 * i;
-				bd.pos = bu->sprite->position;
-				bd.unit = bu;
+				bd.pos = pos;
 				builds.push_back(bd);
+				build_boxes.push_back(box);
 				break;
 			}
 		}
@@ -465,17 +594,6 @@ BenchResult run_one(global_state& global, const std::string& maps_dir, const std
 			res.skip = "nobuild";
 			return res;
 		}
-		// With all of it in place the road has to be open still.
-		if (b.probe(a, z).empty()) {
-			res.skip = "blocked";
-			return res;
-		}
-		// The buildings go up during the run, not before it.
-		for (auto& bd : builds) {
-			b.f.kill_unit(bd.unit);
-			bd.unit = nullptr;
-		}
-		for (int i = 0; i < 96; ++i) b.f.next_frame();
 	}
 	b.st.lcg_rand_state = (uint32_t)(42 + seed * 1000003);
 	b.st.follow_force_mode = mode;
@@ -538,7 +656,13 @@ BenchResult run_one(global_state& global, const std::string& maps_dir, const std
 		if (mode == 1 && (dbg.all || (di >= 0 && di < (int)tr.size()))) {
 			dbg.unit = dbg.all ? nullptr : tr[(size_t)di].u;
 			dbg.out = stderr;
-			if (const char* fr = std::getenv("FLOWBENCH_DBG_FRAMES")) std::sscanf(fr, "%d,%d", &dbg.frame_from, &dbg.frame_to);
+			if (const char* fr = std::getenv("FLOWBENCH_DBG_FRAMES")) {
+				// Given in frames of the run; the engine's clock may be ahead of it (see probe).
+				if (std::sscanf(fr, "%d,%d", &dbg.frame_from, &dbg.frame_to) == 2) {
+					dbg.frame_from += (int)b.st.current_frame;
+					dbg.frame_to += (int)b.st.current_frame;
+				}
+			}
 		}
 	}
 	// Optional ASCII dump of the standable grid around a pixel: "x,y,halfspan".
@@ -608,6 +732,13 @@ BenchResult run_one(global_state& global, const std::string& maps_dir, const std
 					std::string row;
 					for (int x = x0; x < x1; x += 8) {
 						char ch = flow_stand(g, flow_cell_x(g, x), flow_cell_y(g, y)) ? '.' : '#';
+						// Units that are not part of the script: '*'.
+						for (unit_t* o : ptr(b.st.visible_units)) {
+							if (!o->sprite || b.f.ut_building(o->unit_type) || o->unit_finder_bounding_box.to.x < 0) continue;
+							const auto& bb = o->unit_finder_bounding_box;
+							if (bb.to.x < x || bb.from.x >= x + 8 || bb.to.y < y || bb.from.y >= y + 8) continue;
+							ch = '*';
+						}
 						for (size_t i = 0; i < tr.size(); ++i) {
 							const auto& bb = tr[i].u->unit_finder_bounding_box;
 							if (bb.to.x < x || bb.from.x >= x + 8 || bb.to.y < y || bb.from.y >= y + 8) continue;
@@ -617,6 +748,45 @@ BenchResult run_one(global_state& global, const std::string& maps_dir, const std
 						row += ch;
 					}
 					std::fprintf(stderr, "%s\n", row.c_str());
+				}
+				if (const char* fit = std::getenv("FLOWBENCH_FIT")) {
+					// "x0,y0,x1,y1": pixel by pixel, where the first scripted unit's
+					// type can stand. '#' terrain, '*' would overlap a unit that is
+					// not part of the script, '+' an anchor of its grid, '.' free.
+					int fx0 = 0, fy0 = 0, fx1 = 0, fy1 = 0;
+					if (std::sscanf(fit, "%d,%d,%d,%d", &fx0, &fy0, &fx1, &fy1) == 4) {
+						const unit_type_t* ut = tr[0].u->unit_type;
+						std::fprintf(stderr, "fit x %d..%d  y %d..%d\n", fx0, fx1, fy0, fy1);
+						for (int y = fy0; y <= fy1; ++y) {
+							std::string row;
+							for (int x = fx0; x <= fx1; ++x) {
+								char ch = b.f.unit_type_can_fit_at(ut, xy{x, y}) ? '.' : '#';
+								if (ch == '.' && (x - g.ox) % 8 == 0 && (y - g.oy) % 8 == 0) ch = '+';
+								if (ch != '#') {
+									for (unit_t* o : ptr(b.st.visible_units)) {
+										if (!o->sprite || b.f.ut_building(o->unit_type) || o->unit_finder_bounding_box.to.x < 0) continue;
+										bool scripted = false;
+										for (const auto& t : tr) scripted = scripted || t.u == o;
+										if (scripted) continue;
+										const auto& bb = o->unit_finder_bounding_box;
+										if (x + ut->dimensions.to.x >= bb.from.x && x - ut->dimensions.from.x <= bb.to.x &&
+										    y + ut->dimensions.to.y >= bb.from.y && y - ut->dimensions.from.y <= bb.to.y) ch = '*';
+									}
+								}
+								row += ch;
+							}
+							std::fprintf(stderr, "%4d %s\n", y, row.c_str());
+						}
+					}
+				}
+				for (unit_t* o : ptr(b.st.visible_units)) {
+					if (!o->sprite || b.f.ut_building(o->unit_type) || o->unit_finder_bounding_box.to.x < 0) continue;
+					bool scripted = false;
+					for (const auto& t : tr) scripted = scripted || t.u == o;
+					const xy p = o->sprite->position;
+					if (scripted || p.x < x0 || p.x > x1 || p.y < y0 || p.y > y1) continue;
+					const auto& bb = o->unit_finder_bounding_box;
+					std::fprintf(stderr, "  * u=%d pos=%d,%d box=%d,%d..%d,%d\n", (int)o->index, p.x, p.y, bb.from.x, bb.from.y, bb.to.x, bb.to.y);
 				}
 				for (size_t i = 0; i < tr.size(); ++i) {
 					const unit_t* u = tr[i].u;
