@@ -30,6 +30,9 @@ struct FlowField {
   // had left when it set out, and the last frame a unit walked down it.
   mutable uint32_t rear_max = 0;
   mutable int rear_frame = -1000000;
+  // Kept by the caller, for a field computed with closed cells: the frame it
+  // was computed on.
+  int built_frame = -1000000;
 };
 
 inline uint32_t flow_cost(const FlowField& f, int cx, int cy) {
@@ -37,6 +40,23 @@ inline uint32_t flow_cost(const FlowField& f, int cx, int cy) {
   const int y = cy - f.y0;
   if (x < 0 || y < 0 || x >= f.w || y >= f.h) return kFlowInf;
   return f.cost[(size_t)y * (size_t)f.w + (size_t)x];
+}
+
+// Cost of a cell, or when the cell itself has none (a field computed with
+// closed cells, and the unit stands beside what closed them) the cost by way
+// of its cheapest neighbor.
+inline uint32_t flow_cost_near(const FlowGrid& g, const FlowField& f, int cx, int cy) {
+  const uint32_t c = flow_cost(f, cx, cy);
+  if (c != kFlowInf) return c;
+  uint32_t best = kFlowInf;
+  for (int k = 0; k < 8; ++k) {
+    if (!flow_step_ok(g, cx, cy, kFlowDx[k], kFlowDy[k])) continue;
+    const uint32_t n = flow_cost(f, cx + kFlowDx[k], cy + kFlowDy[k]);
+    if (n == kFlowInf) continue;
+    const uint32_t via = n + (uint32_t)(k >= 4 ? kFlowDiagonal : kFlowStraight);
+    if (via < best) best = via;
+  }
+  return best;
 }
 
 // Extra cost for leaving a cell this close to a wall.
@@ -50,7 +70,12 @@ inline int flow_wall_surcharge(int clear_cells) {
 // Dijkstra from the goal outward with bucketed distances (Dial). Edge costs
 // are small integers, so a ring of buckets replaces the heap. max_cost 0 =
 // everything the goal connects to.
-inline void flow_field_compute(const FlowGrid& g, int gx, int gy, uint32_t max_cost, FlowField* out) {
+//
+// `closed` (one byte per cell, may be null) closes cells on top of the grid:
+// where units stand that are not going to move. The field then leads around
+// them, however far that is, and a cell they cut off from the goal has no
+// cost. The goal's own cell is never closed.
+inline void flow_field_compute(const FlowGrid& g, int gx, int gy, uint32_t max_cost, FlowField* out, const uint8_t* closed = nullptr) {
   out->gx = gx;
   out->gy = gy;
   out->grid_version = g.version;
@@ -97,6 +122,11 @@ inline void flow_field_compute(const FlowGrid& g, int gx, int gy, uint32_t max_c
       for (int k = 0; k < 8; ++k) {
         if (!(m >> k & 1)) continue;
         const int ni = c + off[k];
+        if (closed) {
+          if (closed[ni]) continue;
+          // A diagonal step does not cut the corner of a closed cell.
+          if (k >= 4 && (closed[c + kFlowDx[k]] || closed[c + kFlowDy[k] * w])) continue;
+        }
         const int cl = clear[ni];
         const uint32_t nd = d + (uint32_t)step[k][cl < 4 ? cl : 4];
         if (nd >= cost[ni]) continue;
@@ -142,7 +172,9 @@ struct FlowAim {
 inline bool flow_lookahead(const FlowGrid& g, const FlowField& f, int px, int py, int cx, int cy,
                            int goal_px, int goal_py, int max_cells, FlowAim* aim) {
   aim->at_goal = 0;
-  aim->cost = flow_cost(f, cx, cy);
+  // A closed cell under the unit (see flow_cost_near): the walk starts with
+  // the step onto its cheapest neighbor.
+  aim->cost = flow_cost_near(g, f, cx, cy);
   if (aim->cost == kFlowInf) return false;
   const int home_x = flow_anchor_x(g, cx);
   const int home_y = flow_anchor_y(g, cy);

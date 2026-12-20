@@ -61,6 +61,8 @@ bwapi\build\bin\flowbench.exe bwapi-run bwapi-run\maps --maps "(4)Lost Temple.sc
 
 한 줄은 맵·시나리오·시드 하나를 두 모드로 돌린 결과다. `arr` 도착 수, `last` 마지막 유닛 도착 프레임, `mean` 평균 도착 프레임, `stop` 도착 전 서 있던 프레임의 비율, `msmax` 가장 느린 프레임(ms). 끝에 시나리오별 요약표가 나온다. 도착하지 못한 유닛은 한도(6000프레임)에 도착한 것으로 센다.
 
+출발 자리와 목적지는 스타트 위치와 맵 중앙에서 가장 가까운, 한 변 160px 정사각형이 들어가는 열린 자리로 고른다. 좁은 자리를 찍으면 원작의 부대 이동 명령이 목적지를 부대 중심 기준으로 바꿔서, 같은 클릭인데 두 모드가 서로 다른 곳으로 간다. `FLOWBENCH_TARGETS=1`을 주면 맵마다 고른 자리를 stderr에 적는다.
+
 `bystand`와 `build`는 길을 막는 배치를 만들지 않는다. 놓은 뒤에도 드라군보다 사방 4px 큰 상자가 픽셀 단위로 이어서 지나갈 수 있어야 그 자리에 놓는다.
 
 런처 경로(BWAPI 포함)로 한 번 확인하려면 `BW_PATHING_SCENARIO=8to12`, `BW_PATHING_REACH_TEST=1`, `BW_PATHING_FOLLOW_MODE=0|1`을 주고 `BWAPILauncher.exe`를 실행한다. 결과는 `follow_reach_last.txt`(또는 `BW_PATHING_REACH_OUT`)에 적힌다.

@@ -218,7 +218,13 @@ struct BenchRun {
 	}
 	xy center_spot{};
 
-	// A standable spot near p that the first start can walk to.
+	// A standable spot near p that the first start can walk to, with room for
+	// a squad around it. The game's own group-move code (calc_group_move)
+	// replaces a clicked point where the squad's square does not fit by one
+	// it works out from where the squad's center of mass happens to be, and
+	// the two modes would then be sent to different places by the same click.
+	// 160 = the square of twelve dragoons (the game uses 156).
+	enum { kSquadSquare = 160 };
 	xy nearest_open(const unit_type_t* ut, xy p, xy reach_from) {
 		for (int rad = 0; rad < 40; ++rad) {
 			for (int dy = -rad; dy <= rad; ++dy) {
@@ -227,6 +233,7 @@ struct BenchRun {
 					xy q{p.x + dx * 32, p.y + dy * 32};
 					if (q.x < 64 || q.y < 64 || q.x >= (int)game.map_width - 64 || q.y >= (int)game.map_height - 64) continue;
 					if (!f.unit_type_can_fit_at(ut, q)) continue;
+					if (!f.rectangle_can_fit_at(q, kSquadSquare, kSquadSquare)) continue;
 					if (!f.is_reachable(reach_from, q)) continue;
 					return q;
 				}
@@ -288,6 +295,15 @@ struct BenchRun {
 		for (xy p : rest) starts.push_back(p);
 		if (std::getenv("FLOWBENCH_DEBUG")) std::fprintf(stderr, "usable starts=%d\n", (int)starts.size());
 		center_spot = nearest_open(goon, map_center(), starts[0]);
+		if (std::getenv("FLOWBENCH_TARGETS")) {
+			// Where the orders go, and whether the squad's square fits there.
+			std::fprintf(stderr, "targets:");
+			for (size_t i = 0; i <= starts.size(); ++i) {
+				const xy q = i < starts.size() ? starts[i] : center_spot;
+				std::fprintf(stderr, " %s%d,%d%s", i < starts.size() ? "" : "center ", q.x, q.y, f.rectangle_can_fit_at(q, kSquadSquare, kSquadSquare) ? "" : "(TIGHT)");
+			}
+			std::fprintf(stderr, "\n");
+		}
 		return true;
 	}
 
@@ -821,10 +837,10 @@ BenchResult run_one(global_state& global, const std::string& maps_dir, const std
 	}
 	if (std::getenv("FLOWBENCH_STATS") && mode == 1) {
 		auto& w = bwgame::state_functions::flow_world();
-		std::fprintf(stderr, "map %dx%d tiles | precompute: base %d x %.1fms  grid %d x %.1fms  field %d x %.2fms | searches: reach %d  way %d  park %d\n",
+		std::fprintf(stderr, "map %dx%d tiles | precompute: base %d x %.1fms  grid %d x %.1fms  field %d x %.2fms (%d around standing units) | searches: reach %d  way %d  park %d\n",
 		             (int)b.game.map_tile_width, (int)b.game.map_tile_height,
 		             w.n_base, w.n_base ? w.ms_base / w.n_base : 0, w.n_grid, w.n_grid ? w.ms_grid / w.n_grid : 0,
-		             w.n_full, w.n_full ? w.ms_full / w.n_full : 0, w.n_reach, w.n_way, w.n_park);
+		             w.n_full + w.n_around, w.n_full + w.n_around ? w.ms_full / (w.n_full + w.n_around) : 0, w.n_around, w.n_reach, w.n_way, w.n_park);
 		std::fprintf(stderr, "profile ms: class+nav %.1f  reach+field %.1f  park %.1f  aim %.1f  neighbors %.1f  blocked+way %.1f  choose %.1f  | total %.1f\n",
 		             w.prof[0], w.prof[1], w.prof[2], w.prof[3], w.prof[4], w.prof[5], w.prof[6], w.prof[11]);
 	}

@@ -325,6 +325,55 @@ static void flow_field_tests() {
     flow_check(flow_cost(f, 2, 4) < flow_cost(f, 2, 0), "the middle of a corridor is cheaper than its wall");
   }
 
+  // Cells closed on top of the grid (units standing in the way): the field
+  // runs around them, and says so when they close every way.
+  {
+    // A wall with two gaps: one straight ahead on row 1, one far down on row 17.
+    std::vector<std::string> rows(19, "..........#..........");
+    rows[1] = rows[17] = ".....................";
+    const FlowGrid g = flow_grid_from(rows);
+    FlowField plain, around, shut;
+    flow_field_compute(g, 18, 1, 0, &plain);
+    std::vector<uint8_t> occ((size_t)g.w * (size_t)g.h, 0);
+    occ[(size_t)1 * (size_t)g.w + 10] = 1;
+    flow_field_compute(g, 18, 1, 0, &around, occ.data());
+    flow_check(flow_cost(plain, 2, 1) != kFlowInf && flow_cost(around, 2, 1) != kFlowInf, "one gap closed: still a way");
+    flow_check(flow_cost(around, 2, 1) >= flow_cost(plain, 2, 1) + 100, "one gap closed: the way is the long one, through the other gap");
+    flow_check(flow_cost(around, 10, 1) == kFlowInf, "a closed cell has no cost");
+    flow_check(flow_cost(around, 10, 17) != kFlowInf && flow_cost(around, 10, 17) < flow_cost(around, 2, 1), "the open gap is on the way");
+    flow_check(flow_cost(around, 14, 1) == flow_cost(plain, 14, 1), "the goal's side of the wall is unchanged");
+    occ[(size_t)17 * (size_t)g.w + 10] = 1;
+    flow_field_compute(g, 18, 1, 0, &shut, occ.data());
+    flow_check(flow_cost(shut, 2, 1) == kFlowInf, "both gaps closed: no way");
+    flow_check(flow_cost(shut, 14, 1) == flow_cost(plain, 14, 1), "both gaps closed: the goal's side still has its costs");
+  }
+  {
+    // No step cuts the corner of a closed cell.
+    const FlowGrid g = flow_open_room(12, 12);
+    FlowField plain, around;
+    flow_field_compute(g, 6, 5, 0, &plain);
+    std::vector<uint8_t> occ((size_t)g.w * (size_t)g.h, 0);
+    occ[(size_t)6 * (size_t)g.w + 6] = 1;
+    flow_field_compute(g, 6, 5, 0, &around, occ.data());
+    flow_check(flow_cost(plain, 5, 6) == (uint32_t)kFlowDiagonal, "open room: one diagonal step to the goal");
+    flow_check(flow_cost(around, 5, 6) == 2u * (uint32_t)kFlowStraight, "closed cell beside the diagonal: two straight steps instead");
+  }
+
+  {
+    // A unit standing on a closed cell (it stands beside the unit that closed
+    // it, a little off the anchor) still gets a way out of it.
+    const FlowGrid g = flow_open_room(24, 20);
+    std::vector<uint8_t> occ((size_t)g.w * (size_t)g.h, 0);
+    occ[(size_t)10 * (size_t)g.w + 5] = 1;
+    FlowField f;
+    flow_field_compute(g, 18, 10, 0, &f, occ.data());
+    flow_check(flow_cost(f, 5, 10) == kFlowInf && flow_cost_near(g, f, 5, 10) != kFlowInf, "closed cell: costed by way of a neighbor");
+    FlowAim aim;
+    const int px = flow_anchor_x(g, 5), py = flow_anchor_y(g, 10);
+    flow_check(flow_lookahead(g, f, px, py, 5, 10, flow_anchor_x(g, 18), flow_anchor_y(g, 10), 24, &aim), "closed cell: lookahead finds a way out");
+    flow_check(aim.x > px && aim.cost != kFlowInf, "closed cell: the way out leads toward the goal");
+  }
+
   // Lookahead.
   {
     const FlowGrid g = flow_open_room(30, 30);

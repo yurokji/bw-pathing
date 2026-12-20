@@ -27,6 +27,8 @@ struct flow_class_t {
 	uint32_t static_sig = 0;
 	int sig_frame = -100000;
 	std::vector<std::unique_ptr<FlowField>> full;
+	std::vector<std::unique_ptr<FlowField>> around;  // fields that lead around standing units
+	std::vector<uint8_t> closed;                     // scratch: the cells those units close
 	std::vector<flow_goal_memo_t> memo;
 	size_t memo_next = 0;
 };
@@ -42,6 +44,7 @@ struct flow_world_t {
 	int n_base = 0;
 	int n_grid = 0;
 	int n_full = 0;
+	int n_around = 0;
 	double ms_base = 0;
 	double ms_grid = 0;
 	double ms_full = 0;
@@ -124,7 +127,10 @@ enum {
 	kFlowWayFrames = 16,         // how long a detour waypoint is followed before it is checked again
 	kFlowDetourGain = 10 * 20,   // a detour ends once it is this much closer to the goal
 	kFlowParkGiveUp = 192,       // frames standing on one pixel on the way to the stopping place
-	kFlowParkLost = 720          // frames without getting closer to it, moving or not
+	kFlowParkLost = 720,         // frames without getting closer to it, moving or not
+	kFlowAroundCap = 4,          // whole-map fields around standing units, kept per unit size
+	kFlowAroundFrames = 96,      // such a field is computed again after this long: the units may have left
+	kFlowAroundStall = 24        // frames without progress before a unit asks for one
 };
 
 // Building the grid for a unit size, or a whole-map field, takes a few
@@ -323,6 +329,87 @@ FlowField* flow_full_field(flow_class_t& c, int gx, int gy, bool solo) {
 	return f;
 }
 
+// The road is closed by units that are standing still, and there is no way
+// past them inside the planning window: a whole-map field for the same goal,
+// computed with the cells those units close taken out. It leads around them
+// however far that is. The units close to the goal are left in: that is the
+// crowd the unit is going to stop beside, and the plan for the last stretch
+// deals with them. Null: not built yet, and this frame's budget is spent.
+FlowField* flow_around_field(const unit_t* u, flow_class_t& c, const FlowField& plain) {
+	flow_world_t& w = flow_world();
+	const FlowGrid& g = c.grid;
+	const int now = (int)st.current_frame;
+	FlowField* f = nullptr;
+	for (auto& p : c.around) {
+		if (p->gx == plain.gx && p->gy == plain.gy && p->grid_version == g.version) f = p.get();
+	}
+	if (f && now - f->built_frame < kFlowAroundFrames) {
+		f->last_use = ++w.tick;
+		return f;
+	}
+	if (!flow_budget_take()) {
+		if (f) f->last_use = ++w.tick;
+		return f;
+	}
+	if (!f) {
+		if (c.around.size() < (size_t)kFlowAroundCap) {
+			c.around.push_back(std::make_unique<FlowField>());
+			f = c.around.back().get();
+		} else {
+			for (auto& p : c.around) {
+				if (!f || p->last_use < f->last_use) f = p.get();
+			}
+		}
+		f->rear_max = 0;
+		f->rear_frame = -1000000;
+	}
+	flow_timer_t timer(w.ms_full);
+	c.closed.assign((size_t)g.w * (size_t)g.h, 0);
+	auto ceil_div8 = [](int n) {
+		return n >= 0 ? (n + 7) / 8 : -((-n) / 8);
+	};
+	auto floor_div8 = [](int n) {
+		return n >= 0 ? n / 8 : -((-n + 7) / 8);
+	};
+	const int keep = kFlowDirectCells;
+	for (const unit_t* n : ptr(st.visible_units)) {
+		if (n == u || !n->sprite || !n->unit_type) continue;
+		if (n->unit_finder_bounding_box.to.x < 0) continue;
+		if (!u_ground_unit(n) || !unit_can_collide_with(u, n)) continue;
+		if (flow_is_static_blocker(n)) continue;
+		if (flow_neighbor_kind(n) != flow_nb_parked) continue;
+		// The cells where this unit size, standing on the anchor, would
+		// overlap the standing unit.
+		const rect& bb = n->unit_finder_bounding_box;
+		int cx0 = ceil_div8(bb.from.x - c.dims[2] - g.ox);
+		int cx1 = floor_div8(bb.to.x + c.dims[0] - g.ox);
+		int cy0 = ceil_div8(bb.from.y - c.dims[3] - g.oy);
+		int cy1 = floor_div8(bb.to.y + c.dims[1] - g.oy);
+		if (cx1 >= plain.gx - keep && cx0 <= plain.gx + keep && cy1 >= plain.gy - keep && cy0 <= plain.gy + keep) continue;
+		cx0 = std::max(cx0, 0);
+		cy0 = std::max(cy0, 0);
+		cx1 = std::min(cx1, g.w - 1);
+		cy1 = std::min(cy1, g.h - 1);
+		for (int cy = cy0; cy <= cy1; ++cy) {
+			for (int cx = cx0; cx <= cx1; ++cx) c.closed[(size_t)cy * (size_t)g.w + (size_t)cx] = 1;
+		}
+	}
+	flow_field_compute(g, plain.gx, plain.gy, 0, f, c.closed.data());
+	f->built_frame = now;
+	f->last_use = ++w.tick;
+	++w.n_around;
+	return f;
+}
+
+// Has a field around standing units been computed for this goal lately.
+bool flow_around_known(const flow_class_t& c, const FlowField& plain) const {
+	const int now = (int)st.current_frame;
+	for (auto& p : c.around) {
+		if (p->gx == plain.gx && p->gy == plain.gy && p->grid_version == c.grid.version && now - p->built_frame < kFlowAroundFrames) return true;
+	}
+	return false;
+}
+
 // Clicked on a wall, a building, or ground this unit cannot walk to: use the
 // nearest cell it can.
 bool flow_goal_cell(flow_class_t& c, xy target, int comp, int* gx, int* gy) {
@@ -475,6 +562,8 @@ bool flow_path_to(unit_t* u, xy to) {
 			u->flow_solo = 0;
 			u->flow_term_next = 0;
 			u->flow_hold = 0;
+			u->flow_around = 0;
+			u->flow_around_next = 0;
 			u->flow_group = (uint32_t)st.current_frame;
 			u->flow_cost = kFlowInf;
 			u->flow_rank = 0xffffffffu;
@@ -505,6 +594,7 @@ bool flow_arrive(unit_t* u) {
 	u->flow_park = 0;
 	u->flow_solo = 0;
 	u->flow_hold = 0;
+	u->flow_around = 0;
 	u->flow_push_until = 0;
 	return false;
 }
@@ -678,6 +768,23 @@ int flow_claims_in(const unit_t* u, rect area, FlowRect* out, int max_out) const
 	return n_out;
 }
 
+// Is a unit that has stopped standing on the straight walk from a to b. The
+// per-frame look at the neighbors reaches a few steps ahead; this is for a
+// walk straight to the stopping place, which can be most of a screen long.
+bool flow_parked_on_walk(const unit_t* u, const flow_class_t& c, xy a, xy b) const {
+	const int pad = std::max(std::max(c.dims[0], c.dims[1]), std::max(c.dims[2], c.dims[3]));
+	const rect area{{std::min(a.x, b.x) - pad, std::min(a.y, b.y) - pad}, {std::max(a.x, b.x) + pad, std::max(a.y, b.y) + pad}};
+	for (const unit_t* n : find_units_noexpand(area)) {
+		if (n == u) continue;
+		if (!u_ground_unit(n) || !unit_can_collide_with(u, n)) continue;
+		if (flow_is_static_blocker(n)) continue;
+		if (flow_neighbor_kind(n) != flow_nb_parked) continue;
+		const rect& bb = n->unit_finder_bounding_box;
+		if (flow_walk_hits(a.x, a.y, b.x, b.y, FlowRect{bb.from.x - c.dims[2], bb.from.y - c.dims[3], bb.to.x + c.dims[0], bb.to.y + c.dims[1]})) return true;
+	}
+	return false;
+}
+
 // Fill the detour window around the unit with the units it has to plan
 // around: parked ones, and (unless parked_only) ones stuck in a jam.
 void flow_detour_fill(const unit_t* u, flow_class_t& c, const flow_nav_t& nav, bool parked_only) {
@@ -774,7 +881,11 @@ xy flow_parking_dest(unit_t* u, flow_class_t& c, const flow_nav_t& nav) {
 	flow_detour_fill(u, c, nav, true);
 	++w.n_park;
 	const xy pos = u->sprite->position;
-	const bool goal_in = flow_detour_index(d, gx, gy) >= 0;
+	// The caller plans a stopping place only while the goal is in the window.
+	if (flow_detour_index(d, gx, gy) < 0) {
+		u->flow_way_next = now + 12 + (int)(u->index & 7);
+		return nav.goal;
+	}
 	auto spot_of = [&](int cx, int cy) {
 		return (cx == gx && cy == gy) ? nav.goal : xy{flow_anchor_x(g, cx), flow_anchor_y(g, cy)};
 	};
@@ -799,7 +910,7 @@ xy flow_parking_dest(unit_t* u, flow_class_t& c, const flow_nav_t& nav) {
 	int ex = 0, ey = 0;
 	int sx = 0, sy = 0;
 	const bool can_plan = flow_plan_start(d, g, nav, pos, &sx, &sy);
-	if (can_plan && goal_in && spot_ok(nav.goal) && flow_detour_start(d, g, nav.goal.x, nav.goal.y, &ex, &ey)) {
+	if (can_plan && spot_ok(nav.goal) && flow_detour_start(d, g, nav.goal.x, nav.goal.y, &ex, &ey)) {
 		// The goal itself is free: is there a way to it past the parked units.
 		const int tx = ex, ty = ey;
 		have = flow_detour_search(
@@ -812,36 +923,22 @@ xy flow_parking_dest(unit_t* u, flow_class_t& c, const flow_nav_t& nav) {
 		// unit can reach, then walk outward from the goal over open ground:
 		// the first cell that is reachable and free is the shortest walk
 		// from the goal.
-		uint32_t best_h = kFlowInf;
-		flow_detour_search(
-		    &d, g, sx, sy, all, [](int, int) { return (uint32_t)0; }, never,
-		    [&](int cx, int cy, uint32_t) {
-			    // Goal outside the window: settle for the nearest in a straight line.
-			    if (goal_in) return false;
-			    const uint32_t h = flow_octile(cx - gx, cy - gy);
-			    if (h >= best_h || !spot_ok(spot_of(cx, cy))) return false;
-			    best_h = h;
-			    ex = cx;
-			    ey = cy;
-			    return true;
-		    });
-		if (goal_in) {
-			// A stopped unit must not plug a passage or close the last gap
-			// in a row of them (the claimed spots count as taken there), so
-			// such a spot is taken only when there is no other.
-			FlowDetour& back = w.detour2;
-			for (int pass = 0; pass < 2 && !have; ++pass) {
-				flow_detour_begin(&back, nav.ucx, nav.ucy);
-				have = flow_detour_search(
-				    &back, g, gx, gy, all, [](int, int) { return (uint32_t)0; },
-				    [&](int cx, int cy, uint32_t) {
-					    if (!flow_detour_reached(d, cx, cy) || !spot_ok(spot_of(cx, cy))) return false;
-					    return pass == 1 || !flow_detour_plugs(d, g, c.dims.data(), cx, cy, claims.data(), n_claims);
-				    },
-				    never);
-			}
-			if (have) flow_detour_path_cell(back, back.path.size() - 1, &ex, &ey);
-		} else have = best_h != kFlowInf;
+		flow_detour_search(&d, g, sx, sy, all, [](int, int) { return (uint32_t)0; }, never, never);
+		// A stopped unit must not plug a passage or close the last gap in a
+		// row of them (the claimed spots count as taken there), so such a
+		// spot is taken only when there is no other.
+		FlowDetour& back = w.detour2;
+		for (int pass = 0; pass < 2 && !have; ++pass) {
+			flow_detour_begin(&back, nav.ucx, nav.ucy);
+			have = flow_detour_search(
+			    &back, g, gx, gy, all, [](int, int) { return (uint32_t)0; },
+			    [&](int cx, int cy, uint32_t) {
+				    if (!flow_detour_reached(d, cx, cy) || !spot_ok(spot_of(cx, cy))) return false;
+				    return pass == 1 || !flow_detour_plugs(d, g, c.dims.data(), cx, cy, claims.data(), n_claims);
+			    },
+			    never);
+		}
+		if (have) flow_detour_path_cell(back, back.path.size() - 1, &ex, &ey);
 		if (have) {
 			// The way to that cell.
 			const int tx = ex, ty = ey;
@@ -1051,6 +1148,17 @@ bool flow_follow(unit_t* u, execute_movement_struct& ems) {
 	const bool dbg = flow_debug().out && (flow_debug().all || flow_debug().unit == (const void*)u) &&
 	                 now >= flow_debug().frame_from && now <= flow_debug().frame_to;
 
+	// The walk to the stopping place can lead away from it first, around a
+	// wall. Once the goal is outside the planning window the plan cannot see
+	// where it is going: back onto the field, which knows the whole way.
+	if (u->flow_park && (std::abs(nav.gx - nav.ucx) > (int)FlowDetour::kHalf || std::abs(nav.gy - nav.ucy) > (int)FlowDetour::kHalf)) {
+		u->flow_park = 0;
+		u->flow_hold = 0;
+		u->flow_slot_x = u->flow_slot_y = -1;
+		u->flow_way_x = u->flow_way_y = -1;
+		u->flow_det_x = u->flow_det_y = -1;
+		u->flow_term_next = now + 16;
+	}
 	// Close to the goal, and a walk to it exists inside the planning window:
 	// from here on the unit is planned straight to its stopping place, and
 	// needs no field.
@@ -1065,7 +1173,18 @@ bool flow_follow(unit_t* u, execute_movement_struct& ems) {
 		const int route = flow_nav_field(*c, nav, u->flow_solo != 0);
 		if (route == flow_route_wait) return stand();
 		if (route == flow_route_none) return flow_arrive(u);
-		field_cost = flow_cost(*nav.field, nav.ucx, nav.ucy);
+		// The road is closed by standing units: the field that leads around
+		// them, as long as it knows a way. (It has the same goal.)
+		if (u->flow_around) {
+			if (FlowField* af = flow_around_field(u, *c, *nav.field)) {
+				if (flow_cost_near(g, *af, nav.ucx, nav.ucy) != kFlowInf) nav.field = af;
+				else {
+					u->flow_around = 0;
+					u->flow_around_next = now + kFlowAroundFrames;
+				}
+			}
+		}
+		field_cost = flow_cost_near(g, *nav.field, nav.ucx, nav.ucy);
 		// A shared field has brought the unit as far as it goes, and the
 		// unit's own goal is still out of reach: use a field of its own.
 		if (field_cost <= 60 && !u->flow_solo && (nav.field->gx != nav.gx || nav.field->gy != nav.gy)) u->flow_solo = 1;
@@ -1123,7 +1242,9 @@ bool flow_follow(unit_t* u, execute_movement_struct& ems) {
 		aim.x = pos.x;
 		aim.y = pos.y;
 	} else if (terminal) {
-		if (flow_los(g, pos.x, pos.y, dest.x, dest.y)) {
+		// Straight for the stopping place when the ground is clear all the
+		// way and no stopped unit stands on the line; else by the planned way.
+		if (flow_los(g, pos.x, pos.y, dest.x, dest.y) && !flow_parked_on_walk(u, *c, pos, dest)) {
 			aim.x = dest.x;
 			aim.y = dest.y;
 			to_dest = true;
@@ -1132,6 +1253,13 @@ bool flow_follow(unit_t* u, execute_movement_struct& ems) {
 			need_way = true;
 		}
 	} else if (!flow_lookahead(g, *nav.field, pos.x, pos.y, nav.ucx, nav.ucy, nav.field_goal.x, nav.field_goal.y, kFlowLookCells, &aim)) {
+		// The field around standing units has no step for this unit: back
+		// onto the plain one.
+		if (u->flow_around) {
+			u->flow_around = 0;
+			u->flow_around_next = now + kFlowAroundFrames;
+			return stand();
+		}
 		aim.x = flow_anchor_x(g, nav.ucx);
 		aim.y = flow_anchor_y(g, nav.ucy);
 		if (aim.x == pos.x && aim.y == pos.y) return flow_arrive(u);
@@ -1248,6 +1376,15 @@ bool flow_follow(unit_t* u, execute_movement_struct& ems) {
 					// Parked units close the road and the goal is not far:
 					// the place is full. Stop where there is room.
 					if (!terminal && blocked_parked && field_cost <= (uint32_t)kFlowCrowd) u->flow_park = 1;
+					// Far from the goal: the road is closed. Take the field
+					// that leads around the standing units (a unit queueing
+					// behind the ones that found the road closed joins them).
+					// Not on the first frames of standing still: the units of
+					// a squad that was just given its order stand for a moment.
+					else if (!terminal && !u->flow_around && now >= u->flow_around_next && u->flow_stall >= kFlowAroundStall &&
+					         (blocked_parked || flow_around_known(*c, *nav.field))) {
+						u->flow_around = 1;
+					}
 				}
 			}
 		}

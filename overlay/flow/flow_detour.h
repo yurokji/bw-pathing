@@ -224,33 +224,34 @@ inline bool flow_detour_pixel_ok(const FlowDetour& d, const FlowGrid& g, int px,
   return flow_pixel_ok(g, px, py) && flow_detour_clear(d, px, py);
 }
 
-// Does the straight walk from (x0,y0) to (x1,y1) run into a blocker. One the
-// walk starts inside of is left out: the walker overlaps it already, and
-// walking cannot make that worse.
+// Does the straight walk from (x0,y0) to (x1,y1) run into `b`, a blocker's
+// box grown by the walker's extents. A box the walk starts inside of does not
+// count: the walker overlaps it already, and walking cannot make that worse.
+inline bool flow_walk_hits(int x0, int y0, int x1, int y1, const FlowRect& b) {
+  if (std::max(x0, x1) < b.l || std::min(x0, x1) > b.r || std::max(y0, y1) < b.t || std::min(y0, y1) > b.b) return false;
+  if (x0 >= b.l && x0 <= b.r && y0 >= b.t && y0 <= b.b) return false;
+  float t0 = 0.0f;
+  float t1 = 1.0f;
+  auto slab = [&](float p, float v, float lo, float hi) -> bool {
+    if (v == 0.0f) return p >= lo && p <= hi;
+    float ta = (lo - p) / v;
+    float tb = (hi - p) / v;
+    if (ta > tb) {
+      const float tmp = ta;
+      ta = tb;
+      tb = tmp;
+    }
+    if (ta > t0) t0 = ta;
+    if (tb < t1) t1 = tb;
+    return t0 <= t1;
+  };
+  return slab((float)x0, (float)(x1 - x0), (float)b.l, (float)b.r) && slab((float)y0, (float)(y1 - y0), (float)b.t, (float)b.b);
+}
+
+// Does the straight walk from (x0,y0) to (x1,y1) run into a blocker.
 inline bool flow_detour_crosses(const FlowDetour& d, int x0, int y0, int x1, int y1) {
-  const int lo_x = std::min(x0, x1), hi_x = std::max(x0, x1);
-  const int lo_y = std::min(y0, y1), hi_y = std::max(y0, y1);
-  const float dx = (float)(x1 - x0);
-  const float dy = (float)(y1 - y0);
   for (const FlowRect& b : d.boxes) {
-    if (hi_x < b.l || lo_x > b.r || hi_y < b.t || lo_y > b.b) continue;
-    if (x0 >= b.l && x0 <= b.r && y0 >= b.t && y0 <= b.b) continue;
-    float t0 = 0.0f;
-    float t1 = 1.0f;
-    auto slab = [&](float p, float v, float lo, float hi) -> bool {
-      if (v == 0.0f) return p >= lo && p <= hi;
-      float ta = (lo - p) / v;
-      float tb = (hi - p) / v;
-      if (ta > tb) {
-        const float tmp = ta;
-        ta = tb;
-        tb = tmp;
-      }
-      if (ta > t0) t0 = ta;
-      if (tb < t1) t1 = tb;
-      return t0 <= t1;
-    };
-    if (slab((float)x0, dx, (float)b.l, (float)b.r) && slab((float)y0, dy, (float)b.t, (float)b.b)) return true;
+    if (flow_walk_hits(x0, y0, x1, y1, b)) return true;
   }
   return false;
 }
@@ -416,7 +417,7 @@ inline bool flow_detour_search(FlowDetour* d, const FlowGrid& g, int sx, int sy,
 // first cell that is `gain` cheaper than the start, or on the goal cell.
 inline bool flow_detour_field(FlowDetour* d, const FlowGrid& g, const FlowField& f, int sx, int sy, uint32_t gain,
                               int max_expand) {
-  const uint32_t start = flow_cost(f, sx, sy);
+  const uint32_t start = flow_cost_near(g, f, sx, sy);
   if (start == kFlowInf) return false;
   const uint32_t want = start > gain ? start - gain : 0;
   return flow_detour_search(
