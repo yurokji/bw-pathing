@@ -1560,9 +1560,12 @@ bool flow_follow(unit_t* u, execute_movement_struct& ems) {
 		if (wl >= 1.0f) flow_push(hit_unit, u, pos, wx / wl, wy / wl, wl, my_key, my_stream);
 	}
 	if (!ok && straight) {
-		// The aim point is closer than one step: land on it.
-		const int reach = (std::abs(step.x.raw_value) + std::abs(step.y.raw_value)) / 256 + 1;
-		if (a != pos && std::abs(a.x - pos.x) <= reach && std::abs(a.y - pos.y) <= reach) {
+		// The aim point is no farther than this frame's speed: land on it.
+		// The engine's own rule for its waypoint (set_movement_values:
+		// speed >= distance left), with the speed it used for this step,
+		// so the unit goes no farther in a frame than the engine lets it.
+		const bool stepped = step.x != fp8{} || step.y != fp8{};
+		if (stepped && a != pos && xy_length(to_xy_fp8(a) - u->exact_position) <= ems.speed) {
 			execute_movement_struct e2 = ems;
 			e2.position = a;
 			e2.exact_position = to_xy_fp8(a);

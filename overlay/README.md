@@ -63,6 +63,10 @@ bwapi\build\bin\flowbench.exe bwapi-run bwapi-run\maps --maps "(4)Lost Temple.sc
 
 출발 자리와 목적지는 스타트 위치와 맵 중앙에서 가장 가까운, 한 변 160px 정사각형이 들어가는 열린 자리로 고른다. 좁은 자리를 찍으면 원작의 부대 이동 명령이 목적지를 부대 중심 기준으로 바꿔서, 같은 클릭인데 두 모드가 서로 다른 곳으로 간다. `FLOWBENCH_TARGETS=1`을 주면 맵마다 고른 자리를 stderr에 적는다.
 
+`FLOWBENCH_RULES=1`을 주면 두 모드 모두에서 매 프레임 규칙 위반을 센다: 유닛끼리 겹친 것, 설 수 없는 지형에 선 것, 명령받지 않았는데 움직인 유닛, 그리고 한 프레임 걸음 길이(유닛 종류별로 Original의 최대보다 긴 Flow의 걸음 수). 끝에 표로 나온다.
+
+`--scen plug`는 비교표에 들어가지 않는 시나리오다. 길의 가장 좁은 곳을 서 있는 질럿으로 완전히 막았다가 나중에 연다. 막힌 동안 지나간 유닛·이동을 그만둔 유닛·밀려난 질럿·프레임 시간과, 열린 뒤 도착한 유닛을 stderr에 한 줄로 적는다.
+
 `bystand`와 `build`는 길을 막는 배치를 만들지 않는다. 놓은 뒤에도 드라군보다 사방 4px 큰 상자가 픽셀 단위로 이어서 지나갈 수 있어야 그 자리에 놓는다.
 
 런처 경로(BWAPI 포함)로 한 번 확인하려면 `BW_PATHING_SCENARIO=8to12`, `BW_PATHING_REACH_TEST=1`, `BW_PATHING_FOLLOW_MODE=0|1`을 주고 `BWAPILauncher.exe`를 실행한다. 결과는 `follow_reach_last.txt`(또는 `BW_PATHING_REACH_OUT`)에 적힌다.

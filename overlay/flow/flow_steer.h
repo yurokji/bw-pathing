@@ -97,16 +97,21 @@ inline float flow_hit_penalty(float t, float horizon) {
 // stand_probe: can the unit's center move `probe` pixels along a heading
 // without leaving the standable grid.
 inline FlowChoice flow_choose(const FlowGrid& g, const FlowSelf& me, const FlowNeighbor* nb, int nb_n) {
-  static const float kAngles[13] = {0.0f, 22.5f, -22.5f, 45.0f, -45.0f, 67.5f, -67.5f, 90.0f, -90.0f,
-                                    112.5f, -112.5f, 135.0f, -135.0f};
+  // Headings tried, as turns from the preferred one: 0, +-22.5, +-45,
+  // +-67.5, +-90, +-112.5, +-135 degrees. Cosine and sine are written out
+  // instead of computed: the last bit of std::cos differs between C
+  // runtimes, and the same game has to play out the same on every machine.
+  static const float kCos[13] = {1.0f, 0.923879504f, 0.923879504f, 0.707106769f, 0.707106769f, 0.382683426f, 0.382683426f,
+                                 -4.37113883e-08f, -4.37113883e-08f, -0.382683396f, -0.382683396f, -0.707106769f, -0.707106769f};
+  static const float kSin[13] = {0.0f, 0.382683456f, -0.382683456f, 0.707106769f, -0.707106769f, 0.923879504f, -0.923879504f,
+                                 1.0f, -1.0f, 0.923879564f, -0.923879564f, 0.707106769f, -0.707106769f};
   const int n_angles = me.off_grid ? 1 : (me.escape ? 13 : 9);
   const float horizon = (float)kFlowHorizon;
   FlowChoice best;
   best.score = me.escape ? -0.9f : -0.4f;  // score of waiting
   for (int i = 0; i < n_angles; ++i) {
-    const float a = kAngles[i] * 3.14159265f / 180.0f;
-    const float ca = std::cos(a);
-    const float sa = std::sin(a);
+    const float ca = kCos[i];
+    const float sa = kSin[i];
     const float dx = me.pref_x * ca - me.pref_y * sa;
     const float dy = me.pref_x * sa + me.pref_y * ca;
     // Terrain. The preferred heading leads to an aim point the caller has
@@ -146,7 +151,7 @@ inline FlowChoice flow_choose(const FlowGrid& g, const FlowSelf& me, const FlowN
     }
     const float progress = ca;
     const float turn = 0.15f * (1.0f - (dx * me.head_x + dy * me.head_y));
-    const int side = kAngles[i] > 0.0f ? 1 : (kAngles[i] < 0.0f ? -1 : 0);
+    const int side = kSin[i] > 0.0f ? 1 : (kSin[i] < 0.0f ? -1 : 0);  // which way the turn goes
     const float keep = (side != 0 && side == me.side) ? 0.08f : 0.0f;
     const float score = progress - pen - turn + keep;
     if (score > best.score) {

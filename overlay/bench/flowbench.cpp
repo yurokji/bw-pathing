@@ -10,8 +10,10 @@
 #include "bwgame.h"
 #include "actions.h"
 
+#include <array>
 #include <chrono>
 #include <filesystem>
+#include <map>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -45,6 +47,8 @@ struct BenchScenario {
 	int min_starts = 2;
 	int bystanders = 0;  // idle units standing on the first squad's route
 	int builds = 0;      // buildings that go up on that route while the squads walk
+	int plug = 0;        // standing units close that route completely, and walk on this many frames after a lone unit would have reached them (0 = none)
+	bool extra = false;  // not part of the comparison table: run only when named
 };
 
 struct BenchBuild {
@@ -73,6 +77,22 @@ struct BenchResult {
 };
 
 const int kTMax = 6000;
+
+// FLOWBENCH_RULES: count, every frame and in both modes, what the game's own
+// rules do not allow. The two modes move the same bodies; this is the check
+// that neither gets its time by moving them in a way the other may not.
+struct RuleAudit {
+	long long unit_frames = 0;
+	long long overlap = 0;     // unit-frames: the unit's box shares a pixel with a unit it collides with
+	long long terrain = 0;     // unit-frames: the unit stands where its type does not fit
+	int idle_units = 0;        // units that were given no order ...
+	int idle_moved = 0;        // ... and are not where they were put when the run ends
+	// Length of one frame's step, per unit type, in half pixels (last bin: longer).
+	std::map<int, std::array<long long, 48>> steps;
+	std::map<int, double> max_step;
+	std::map<int, double> top_speed;
+};
+RuleAudit g_rules[2];
 
 int isqrt_i(int v) {
 	int r = 0;
@@ -181,6 +201,19 @@ std::vector<BenchScenario> all_scenarios() {
 		s.squads = {squad(UnitTypes::Protoss_Dragoon, 12, 0, 0), squad(UnitTypes::Protoss_Dragoon, 12, 0, 1)};
 		s.orders = {order(8, 0, 1), order(8, 1, 1)};
 		s.builds = 3;
+		v.push_back(s);
+	}
+	{
+		// Standing units close the road completely, wall to wall, and walk
+		// on later. No unit can get through while they stand there in
+		// either mode (units do not overlap): this is not a race but a check
+		// of what a mode does in front of a closed road, and after it opens.
+		BenchScenario s;
+		s.name = "plug";
+		s.squads = {squad(UnitTypes::Protoss_Dragoon, 12, 0, 0)};
+		s.orders = {order(8, 0, 1)};
+		s.plug = 1200;
+		s.extra = true;
 		v.push_back(s);
 	}
 	return v;
@@ -411,8 +444,7 @@ struct BenchRun {
 	// margin, so the gap is one a unit can use without hitting it to the
 	// pixel. Looked at in a window around the two points: a thing between
 	// them that leaves a way round it there leaves the road open.
-	bool road_open(const unit_type_t* ut, xy a, xy z, int margin, const std::vector<rect>& extra) {
-		const int pad = 256;
+	bool road_open(const unit_type_t* ut, xy a, xy z, int margin, const std::vector<rect>& extra, int pad = 256) {
 		const int x0 = std::max(0, std::min(a.x, z.x) - pad), y0 = std::max(0, std::min(a.y, z.y) - pad);
 		const int x1 = std::min((int)game.map_width - 1, std::max(a.x, z.x) + pad);
 		const int y1 = std::min((int)game.map_height - 1, std::max(a.y, z.y) + pad);
@@ -452,19 +484,23 @@ struct BenchRun {
 		};
 		int from = 0, to = 0;
 		if (!nearest(a, &from) || !nearest(z, &to)) return false;
-		std::vector<int> queue;
-		queue.push_back(from);
+		// Front by front, so the whole map (pad = everything) stays small.
+		std::vector<int> front, next;
+		front.push_back(from);
 		ok[(size_t)from] = 2;
-		for (size_t qi = 0; qi < queue.size(); ++qi) {
-			const int c = queue[qi];
-			if (c == to) return true;
-			const int cx = c % w, cy = c / w;
-			const int nb[4] = {cx > 0 ? c - 1 : -1, cx + 1 < w ? c + 1 : -1, cy > 0 ? c - w : -1, cy + 1 < h ? c + w : -1};
-			for (int n : nb) {
-				if (n < 0 || ok[(size_t)n] != 1) continue;
-				ok[(size_t)n] = 2;
-				queue.push_back(n);
+		while (!front.empty()) {
+			next.clear();
+			for (const int c : front) {
+				if (c == to) return true;
+				const int cx = c % w, cy = c / w;
+				const int nb[4] = {cx > 0 ? c - 1 : -1, cx + 1 < w ? c + 1 : -1, cy > 0 ? c - w : -1, cy + 1 < h ? c + w : -1};
+				for (int n : nb) {
+					if (n < 0 || ok[(size_t)n] != 1) continue;
+					ok[(size_t)n] = 2;
+					next.push_back(n);
+				}
 			}
+			front.swap(next);
 		}
 		return false;
 	}
@@ -611,6 +647,109 @@ BenchResult run_one(global_state& global, const std::string& maps_dir, const std
 			return res;
 		}
 	}
+	std::vector<unit_t*> plug_units;
+	int plug_width = 0;
+	int plug_frame = 0;  // the frame the plug walks on
+	xy plug_at{};
+	bool plug_way_round = false;
+	if (tmpl.plug > 0) {
+		// The narrowest place of the first squad's road, closed wall to wall
+		// by zealots standing side by side.
+		const int n_starts = (int)b.starts.size();
+		const xy a = b.starts[(size_t)(tmpl.squads[0].from % n_starts)];
+		const xy z = b.target_pos(tmpl.orders[0].to >= 0 ? tmpl.orders[0].to % n_starts : -1);
+		const std::vector<xy> track = b.probe(a, z);
+		if (track.size() < 40) {
+			res.skip = "route";
+			return res;
+		}
+		const unit_type_t* goon = b.f.get_unit_type(UnitTypes::Protoss_Dragoon);
+		const unit_type_t* zealot = b.f.get_unit_type(UnitTypes::Protoss_Zealot);
+		const int zw = zealot->dimensions.from.x + zealot->dimensions.to.x + 1;
+		const int zh = zealot->dimensions.from.y + zealot->dimensions.to.y + 1;
+		struct Cand {
+			size_t k;
+			int lo, hi;
+			double dx, dy;
+		};
+		std::vector<Cand> cands;
+		for (size_t k = 8; k + 8 < track.size(); ++k) {
+			const xy p = track[k];
+			const long long da = (long long)(p.x - a.x) * (p.x - a.x) + (long long)(p.y - a.y) * (p.y - a.y);
+			const long long dz = (long long)(p.x - z.x) * (p.x - z.x) + (long long)(p.y - z.y) * (p.y - z.y);
+			if (da < 480LL * 480 || dz < 480LL * 480) continue;
+			double dx = track[k + 3].x - track[k - 3].x, dy = track[k + 3].y - track[k - 3].y;
+			const double dl = std::sqrt(dx * dx + dy * dy);
+			if (dl < 24) continue;
+			dx /= dl;
+			dy /= dl;
+			Cand c{k, 0, 0, dx, dy};
+			auto fits = [&](int t) {
+				return b.f.unit_type_can_fit_at(zealot, xy{p.x + (int)std::lround(-dy * t), p.y + (int)std::lround(dx * t)});
+			};
+			if (!fits(0)) continue;
+			while (c.hi < 400 && fits(c.hi + 4)) c.hi += 4;
+			while (c.lo < 400 && fits(-(c.lo + 4))) c.lo += 4;
+			if (c.hi >= 400 || c.lo >= 400) continue;
+			cands.push_back(c);
+		}
+		std::sort(cands.begin(), cands.end(), [](const Cand& x, const Cand& y) { return x.lo + x.hi < y.lo + y.hi; });
+		std::vector<xy> spots;
+		std::vector<size_t> tried;
+		for (const Cand& c : cands) {
+			if (tried.size() >= 6) break;
+			bool near_tried = false;
+			for (size_t t : tried) near_tried = near_tried || (c.k > t ? c.k - t : t - c.k) < 6;
+			if (near_tried) continue;
+			tried.push_back(c.k);
+			const xy p = track[c.k];
+			const double nx = -c.dy, ny = c.dx;
+			const double pitch = std::min(std::fabs(nx) > 1e-6 ? zw / std::fabs(nx) : 1e9, std::fabs(ny) > 1e-6 ? zh / std::fabs(ny) : 1e9) + 1.0;
+			const xy before = track[c.k - 8], after = track[c.k + 8];
+			std::vector<xy> placed;
+			std::vector<rect> boxes;
+			bool sealed = false;
+			static const int row_at[5] = {0, 22, -22, 44, -44};
+			for (int row = 0; row < 5 && !sealed; ++row) {
+				const double shift = (row & 1) ? pitch / 2 : 0.0;
+				for (double t = -(double)c.lo - 40 + shift; t <= (double)c.hi + 40; t += pitch) {
+					const xy q{p.x + (int)std::lround(c.dx * row_at[row] + nx * t), p.y + (int)std::lround(c.dy * row_at[row] + ny * t)};
+					if (q.x < 64 || q.y < 64 || q.x >= (int)b.game.map_width - 64 || q.y >= (int)b.game.map_height - 64) continue;
+					if (!b.f.unit_type_can_fit_at(zealot, q) || b.touches(zealot, q, 0)) continue;
+					const rect box{q - zealot->dimensions.from, q + zealot->dimensions.to};
+					bool clash = false;
+					for (const rect& o : boxes) clash = clash || (o.from.x <= box.to.x && o.to.x >= box.from.x && o.from.y <= box.to.y && o.to.y >= box.from.y);
+					if (clash) continue;
+					placed.push_back(q);
+					boxes.push_back(box);
+				}
+				sealed = !boxes.empty() && !b.road_open(goon, before, after, 0, boxes);
+			}
+			if (!sealed) continue;
+			spots = placed;
+			plug_width = c.lo + c.hi;
+			plug_at = p;
+			// The probe was there at frame 8k; the squad is a little later.
+			plug_frame = std::min((int)c.k * 8 + tmpl.plug, kTMax - 1500);
+			break;
+		}
+		if (spots.empty()) {
+			res.skip = "noplug";
+			return res;
+		}
+		for (const xy q : spots) {
+			unit_t* u = b.f.trigger_create_unit(zealot, q, 0);
+			if (u) plug_units.push_back(u);
+		}
+		bool exact = plug_units.size() == spots.size();
+		for (size_t i = 0; exact && i < plug_units.size(); ++i) exact = plug_units[i]->sprite->position == spots[i];
+		if (!exact) {
+			res.skip = "noplug";
+			return res;
+		}
+		// Is there another way, anywhere on the map, with these units standing?
+		plug_way_round = b.road_open(goon, a, z, 0, {}, 1 << 20);
+	}
 	b.st.lcg_rand_state = (uint32_t)(42 + seed * 1000003);
 	b.st.follow_force_mode = mode;
 	// The flow caches are process-wide; every run starts cold so that the
@@ -623,6 +762,19 @@ BenchResult run_one(global_state& global, const std::string& maps_dir, const std
 			res.skip = "spawn";
 			return res;
 		}
+	}
+	if (!plug_units.empty()) {
+		BenchSquad pz;
+		pz.type = UnitTypes::Protoss_Zealot;
+		pz.n = (int)plug_units.size();
+		pz.from = sc.squads[0].from;
+		pz.units = plug_units;
+		sc.squads.push_back(pz);
+		BenchOrder o;
+		o.frame = plug_frame;
+		o.squad = (int)sc.squads.size() - 1;
+		o.to = sc.orders[0].to;
+		sc.orders.push_back(o);
 	}
 	// Final target per squad, and how many units share each target.
 	std::vector<xy> final_t(sc.squads.size());
@@ -650,7 +802,11 @@ BenchResult run_one(global_state& global, const std::string& maps_dir, const std
 		xy hist[8];
 		int stopped = 0;
 		int live = 0;
+		xy prev{};
+		xy spawn{};
 	};
+	int plug_through = 0, plug_gave_up = 0, plug_moved_early = 0;
+	double plug_ms_max = 0;
 	std::vector<Track> tr;
 	for (size_t i = 0; i < sc.squads.size(); ++i) {
 		for (unit_t* u : sc.squads[i].units) {
@@ -658,6 +814,8 @@ BenchResult run_one(global_state& global, const std::string& maps_dir, const std
 			t.u = u;
 			t.squad = (int)i;
 			for (auto& h : t.hist) h = u->sprite->position;
+			t.prev = u->sprite->position;
+			t.spawn = u->sprite->position;
 			tr.push_back(t);
 		}
 	}
@@ -689,6 +847,21 @@ BenchResult run_one(global_state& global, const std::string& maps_dir, const std
 		trace = std::fopen(fn.c_str(), "w");
 	}
 
+	// Rule audit: the units that get no order, and where they stand.
+	const bool rules = std::getenv("FLOWBENCH_RULES") != nullptr && mode >= 0 && mode <= 1;
+	std::vector<std::pair<unit_t*, xy>> idle_units;
+	long long run_overlap = 0, run_terrain = 0;
+	double run_max_step = 0;
+	if (rules) {
+		for (unit_t* o : ptr(b.st.visible_units)) {
+			if (!o->sprite || o->unit_finder_bounding_box.to.x < 0) continue;
+			if (!b.f.u_ground_unit(o) || b.f.ut_building(o->unit_type) || b.f.ut_flag(o->unit_type, unit_type_t::flag_resource)) continue;
+			bool scripted = false;
+			for (const auto& t : tr) scripted = scripted || t.u == o;
+			if (!scripted) idle_units.emplace_back(o, o->sprite->position);
+		}
+	}
+
 	double ms_sum = 0, ms_max = 0, ms_max_run = 0;
 	int frames = 0;
 	int idle_run = 0;
@@ -713,6 +886,54 @@ BenchResult run_one(global_state& global, const std::string& maps_dir, const std
 		if (ms > ms_max) ms_max = ms;
 		if (frame >= 24 && ms > ms_max_run) ms_max_run = ms;
 		++frames;
+
+		if (rules) {
+			RuleAudit& ra = g_rules[mode];
+			for (auto& t : tr) {
+				const unit_t* u = t.u;
+				const xy p = u->sprite->position;
+				const int tid = (int)u->unit_type->id;
+				const double step = std::sqrt((double)((p.x - t.prev.x) * (p.x - t.prev.x) + (p.y - t.prev.y) * (p.y - t.prev.y)));
+				t.prev = p;
+				auto& bins = ra.steps[tid];
+				++bins[(size_t)std::min(47, (int)(step * 2.0))];
+				if (step > ra.max_step[tid]) ra.max_step[tid] = step;
+				if (step > run_max_step) run_max_step = step;
+				ra.top_speed[tid] = (double)u->flingy_top_speed.raw_value / 256.0;
+				++ra.unit_frames;
+				if (!b.f.unit_type_can_fit_at(u->unit_type, p)) {
+					++ra.terrain;
+					++run_terrain;
+				}
+				const rect bb = u->unit_finder_bounding_box;
+				for (const unit_t* o : b.f.find_units_noexpand(bb)) {
+					if (o == u || !o->sprite || o->unit_finder_bounding_box.to.x < 0) continue;
+					if (!b.f.u_ground_unit(o) || !b.f.unit_can_collide_with(u, o)) continue;
+					const rect ob = o->unit_finder_bounding_box;
+					if (ob.from.x > bb.to.x || ob.to.x < bb.from.x || ob.from.y > bb.to.y || ob.to.y < bb.from.y) continue;
+					++ra.overlap;
+					++run_overlap;
+					break;
+				}
+			}
+		}
+
+		if (tmpl.plug > 0 && frame == plug_frame - 1) {
+			const int plug_squad = (int)sc.squads.size() - 1;
+			for (auto& t : tr) {
+				const xy p = t.u->sprite->position;
+				if (t.squad == plug_squad) {
+					if (p != t.spawn) ++plug_moved_early;
+					continue;
+				}
+				const xy g = final_t[(size_t)t.squad];
+				const long long dx = p.x - g.x, dy = p.y - g.y;
+				const long long r = radius[(size_t)t.squad];
+				if (dx * dx + dy * dy <= r * r) ++plug_through;
+				else if (t.u->order_type->id == Orders::PlayerGuard) ++plug_gave_up;
+			}
+			plug_ms_max = ms_max_run;
+		}
 
 		int all_arrived = 1;
 		int all_idle = 1;
@@ -830,6 +1051,33 @@ BenchResult run_one(global_state& global, const std::string& maps_dir, const std
 		if (frame >= last_order_frame && all_idle && idle_run >= 72) break;
 	}
 	if (trace) std::fclose(trace);
+	if (tmpl.plug > 0) {
+		int walkers = 0, walkers_arrived = 0, last = 0;
+		for (const auto& t : tr) {
+			if (t.squad == (int)sc.squads.size() - 1) continue;
+			++walkers;
+			if (t.arrive >= 0) {
+				++walkers_arrived;
+				if (t.arrive > last) last = t.arrive;
+			}
+		}
+		std::fprintf(stderr, "plug %s seed %d mode %d: %d zealots across %dpx at %d,%d, another way round: %s | at frame %d, still closed: through %d/%d, gave up %d, "
+		                     "plug units moved %d, slowest frame %.1fms | after it opens: arrived %d/%d, last at %d, slowest frame %.1fms\n",
+		             map.c_str(), seed, mode, (int)plug_units.size(), plug_width, plug_at.x, plug_at.y, plug_way_round ? "yes" : "no", plug_frame - 1, plug_through, walkers,
+		             plug_gave_up, plug_moved_early, plug_ms_max, walkers_arrived, walkers, walkers_arrived == walkers ? last : -1, ms_max_run);
+	}
+	if (rules) {
+		int moved = 0;
+		for (const auto& iu : idle_units) {
+			if (iu.first->sprite && iu.first->sprite->position != iu.second) ++moved;
+		}
+		g_rules[mode].idle_units += (int)idle_units.size();
+		g_rules[mode].idle_moved += moved;
+		if (run_overlap || run_terrain || moved) {
+			std::fprintf(stderr, "rules %s %s seed %d mode %d: overlap %lld  off-terrain %lld  idle units moved %d/%d  longest step %.1f\n",
+			             map.c_str(), tmpl.name, seed, mode, run_overlap, run_terrain, moved, (int)idle_units.size(), run_max_step);
+		}
+	}
 	if (std::getenv("FLOWBENCH_STATS") && (n_bystanders > 0 || !builds.empty())) {
 		std::fprintf(stderr, "mode %d on the road: %d bystanders, buildings", mode, n_bystanders);
 		for (const auto& bd : builds) std::fprintf(stderr, " (%d,%d) up at frame %d", bd.pos.x, bd.pos.y, bd.placed);
@@ -1017,8 +1265,9 @@ int main(int argc, char** argv) {
 	if (std::getenv("FLOWBENCH_DEBUG")) std::fprintf(stderr, "global ok\n");
 	std::vector<BenchScenario> scens;
 	for (auto& s : all_scenarios()) {
-		if (scen_names.empty()) scens.push_back(s);
-		else for (auto& n : scen_names) if (n == s.name) scens.push_back(s);
+		if (scen_names.empty()) {
+			if (!s.extra) scens.push_back(s);
+		} else for (auto& n : scen_names) if (n == s.name) scens.push_back(s);
 	}
 
 	FILE* cf = csv.empty() ? nullptr : std::fopen(csv.c_str(), "w");
@@ -1149,6 +1398,39 @@ int main(int argc, char** argv) {
 			            i + 1 == tally.size() ? "ALL" : scens[i].name, t.rows, t.all[0], t.all[1], t.wins_last, t.wins_mean,
 			            t.both ? 100.0 * t.last_ratio / t.both : 0.0, t.both ? 100.0 * t.mean_ratio / t.both : 0.0, stops,
 			            t.ms_avg[0] / t.rows, t.ms_avg[1] / t.rows, t.ms_first[1], t.ms_later[1]);
+		}
+	}
+	if (std::getenv("FLOWBENCH_RULES")) {
+		std::printf("\nrule audit (unit-frames; a unit-frame = one walking unit in one frame)\n");
+		std::printf("%-9s %12s %10s %12s %12s\n", "mode", "unit-frames", "overlap", "off-terrain", "idle moved");
+		for (int m = 0; m < 2; ++m) {
+			const RuleAudit& ra = g_rules[m];
+			char idle[32];
+			std::snprintf(idle, sizeof(idle), "%d/%d", ra.idle_moved, ra.idle_units);
+			std::printf("%-9s %12lld %10lld %12lld %12s\n", m == 0 ? "original" : "flow", ra.unit_frames, ra.overlap, ra.terrain, idle);
+		}
+		std::printf("\nlongest step in one frame, pixels (and unit-frames with a step longer than the original's longest)\n");
+		std::printf("%-6s %9s | %9s %9s | %s\n", "type", "top speed", "original", "flow", "flow frames over");
+		for (const auto& kv : g_rules[0].max_step) {
+			const int tid = kv.first;
+			const double m0 = kv.second;
+			const auto it = g_rules[1].max_step.find(tid);
+			const double m1 = it == g_rules[1].max_step.end() ? 0.0 : it->second;
+			long long over = 0;
+			const auto bt = g_rules[1].steps.find(tid);
+			if (bt != g_rules[1].steps.end()) {
+				for (int k = (int)(m0 * 2.0) + 1; k < 48; ++k) over += bt->second[(size_t)k];
+			}
+			std::printf("%-6d %9.2f | %9.2f %9.2f | %lld\n", tid, g_rules[0].top_speed[tid], m0, m1, over);
+		}
+		if (std::getenv("FLOWBENCH_RULES_HIST")) {
+			for (int m = 0; m < 2; ++m) {
+				for (const auto& kv : g_rules[m].steps) {
+					std::printf("steps mode %d type %d:", m, kv.first);
+					for (int k = 0; k < 48; ++k) if (kv.second[(size_t)k]) std::printf(" %.1f:%lld", k / 2.0, kv.second[(size_t)k]);
+					std::printf("\n");
+				}
+			}
 		}
 	}
 	if (cf) std::fclose(cf);
