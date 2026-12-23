@@ -212,6 +212,7 @@ enum {
 	kFlowDirectDen = 16,
 	kFlowDirectSlack = 10 * 2,   //   plus two cells
 	kFlowCrowd = 10 * 80,        // parked units block the road this close to the goal: stop where there is room
+	kFlowCrowdEdge = 10 * 120,   // ... and an army that has stopped there may stand out to here
 	kFlowFullCap = 16,
 	kFlowBuildCellsPerFrame = 600000,  // grids and whole-map fields built in one frame: this many cells' worth
 	                             //   (two on a 128x128-tile map, one on anything larger)
@@ -246,6 +247,7 @@ enum {
 	kFlowGiveWaySeen = 240,      // ... to one seen walking within this many frames, or kept from walking on since
 	kFlowGiveWayStep = 8,        // kept from walking on: a unit of another player this many pixels ahead of it
 	kFlowGiveWayRoom = 48,       // with room in front of it for this long and still standing: it stands there for good
+	kFlowStandLong = 24 * 56,    // about a minute: a unit seen standing this long is not on its way anywhere
 	kFlowTerrainReach = 12,      // room around a place: walls are looked for this many 8-pixel tiles each way
 	kFlowGiveWayNarrower = 3,    // of two units of different players, the one with this many tiles less room goes first
 	kFlowGiveWayLong = 96,       // ... but one that has stood this long gives way by the players' numbers alone
@@ -2391,7 +2393,10 @@ int flow_terrain_room(xy p) const {
 // step ahead of it. It stands for good when none has been seen there since
 // it stopped, or when it then had room in front of it for kFlowGiveWayRoom
 // frames and did not move (and from then on, whatever comes to stand in
-// front of it). What a player has noted of a unit lasts while the unit
+// front of it). And it does when it has been kept for about a minute: what
+// is ahead of it may be units that have all stopped where they were sent,
+// this one's own crowd. (A dragoon at the edge of 192 kept out of the way
+// of one that had long arrived, for the rest of the game.) What a player has noted of a unit lasts while the unit
 // stands and stays on its screen.
 bool flow_stands_for_good(const unit_t* u, unit_t* a) {
 	const int now = (int)st.current_frame;
@@ -2411,8 +2416,8 @@ bool flow_stands_for_good(const unit_t* u, unit_t* a) {
 		break;
 	}
 	if (kept) {
-		at = -std::max(now, 1);
-		return false;
+		if (at >= 0) at = -std::max(now, 1);  // since when
+		return now + at >= kFlowStandLong;
 	}
 	if (at == 0) return true;
 	if (at < 0) at = std::max(now, 1);
@@ -2899,6 +2904,32 @@ bool flow_follow(unit_t* u, execute_movement_struct& ems) {
 		}
 		return false;
 	};
+	// ... or units of other players that have been seen standing, by a unit
+	// that has not got on for about a minute. Whether they have stopped where
+	// they were sent is theirs to know; units that are about to leave do not
+	// stand that long. Farther from the goal than a crowd as a rule stands
+	// out, they may as well be a wall across a passage: there it takes a unit
+	// of its own order that has stopped close by to tell that this is the
+	// crowd. (Two zealots of an ally closed a passage for 1,200 frames, and a
+	// dragoon that had waited for all of them turned its order in just
+	// before they left.)
+	auto behind_stayers = [&]() {
+		if (u->flow_stall <= kFlowStandLong + (int)(u->index & 31)) return false;
+		if (field_cost > (uint32_t)kFlowCrowd) {
+			bool own = false;
+			for (int k = 0; k < nb_n && !own; ++k) {
+				const unit_t* n = nb_unit[(size_t)k];
+				own = nb_kind[(size_t)k] == flow_nb_parked && n->owner == u->owner && n->flow_group == u->flow_group && !flow_en_route(n);
+			}
+			if (!own) return false;
+		}
+		for (int k = 0; k < nb_n; ++k) {
+			if (!(blockers >> k & 1) || nb_kind[(size_t)k] != flow_nb_parked) continue;
+			const unit_t* n = nb_unit[(size_t)k];
+			if (n->owner != u->owner && flow_seen_idle((int)u->owner, n) >= kFlowGiveWaySeen) return true;
+		}
+		return false;
+	};
 	// A detour in progress ends once the unit is as close to the goal as the
 	// detour was heading for; or when its time is up. It was planned around
 	// units that stood in the way then, and they may be long gone. (Two
@@ -2956,8 +2987,13 @@ bool flow_follow(unit_t* u, execute_movement_struct& ems) {
 					// that parks is given. This is the end of the crowd, and it
 					// stops here. (It waited for the rest of the game.) Behind
 					// any other units it waits: they close the road, and may
-					// leave it.
-					else if (crowd && !goal_in_window && u->flow_stall > kFlowParkGiveUp + (int)(u->index & 31) && behind_own()) return flow_arrive(u, 8);
+					// leave it. Not for good, though: two players' armies sent
+					// to the same place are one crowd, and the last unit may
+					// have only the other's in front of it. (Also with the goal
+					// inside the window, when the walk to it is too long for
+					// the search above.)
+					else if (!terminal && blocked_parked && !(crowd && goal_in_window) && field_cost <= (uint32_t)kFlowCrowdEdge &&
+					         ((u->flow_stall > kFlowParkGiveUp + (int)(u->index & 31) && behind_own()) || behind_stayers())) return flow_arrive(u, 8);
 					// Far from the goal: the road is closed. Take the field
 					// that leads around the standing units (a unit queueing
 					// behind the ones that found the road closed joins them).
