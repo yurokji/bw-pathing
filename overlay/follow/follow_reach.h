@@ -6,7 +6,7 @@
 enum { FollowReachJitterPx = 8 };
 enum { FollowReachStuckFrames = 240 };
 enum { FollowReachArrivePx = 384 };
-enum { FollowReachTimeoutFrames = 3600 };
+enum { FollowReachTimeoutFrames = 7200 };
 
 struct FollowReachUnit {
   int x;

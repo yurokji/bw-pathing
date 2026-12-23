@@ -3,6 +3,8 @@
 #        or double-click overlay\run-lost-temple.cmd
 #
 #   --scenario 8to12   24 dragoons at the 8 o'clock start
+#   --squads 1..8      with --scenario or --compare: this many squads of
+#                      twelve dragoons (default 2), in control groups 1 to 8
 #   --mode 0|1         lock this window to one follow mode (0 original, 1 flow)
 #   --compare          two windows side by side, the same game in both:
 #                      left = original, right = flow. What you click in the
@@ -13,6 +15,7 @@
 #
 #   .\run-lost-temple.cmd --compare
 #   .\run-lost-temple.cmd --compare --auto
+#   .\run-lost-temple.cmd --compare --auto --squads 8
 
 $ErrorActionPreference = "Stop"
 
@@ -34,6 +37,7 @@ $scenario = $null
 $mode = $null
 $compare = $false
 $auto = $false
+$squads = $null
 $forward = @()
 for ($i = 0; $i -lt $args.Count; $i++) {
   if ($args[$i] -eq "--scenario" -and ($i + 1) -lt $args.Count) {
@@ -45,6 +49,14 @@ for ($i = 0; $i -lt $args.Count; $i++) {
     $mode = [string]$args[$i + 1]
     if ($mode -ne "0" -and $mode -ne "1") {
       throw "mode is 0 (original) or 1 (flow), got $mode"
+    }
+    $i++
+    continue
+  }
+  if ($args[$i] -eq "--squads" -and ($i + 1) -lt $args.Count) {
+    $squads = [string]$args[$i + 1]
+    if ($squads -notmatch '^[1-8]$') {
+      throw "squads is 1 to 8, got $squads"
     }
     $i++
     continue
@@ -64,6 +76,9 @@ if ($compare -and -not $scenario) {
 }
 if ($auto -and -not $scenario) {
   throw "--auto needs --scenario 8to12 or --compare"
+}
+if ($squads -and -not $scenario) {
+  throw "--squads needs --scenario 8to12 or --compare"
 }
 if ($scenario) {
   Write-Host "scenario $scenario"
@@ -161,8 +176,9 @@ function Start-GameInstance([string]$label, [string]$lockMode, [int]$index, [int
   }
   if ($total -gt 1) {
     $childEnv["BW_PATHING_MIRROR"] = "1"
-    $childEnv["BW_PATHING_SQUADS"] = "1"
+    if (-not $squads) { $squads = "2" }
   }
+  if ($squads) { $childEnv["BW_PATHING_SQUADS"] = $squads }
   if ($scenario) { $childEnv["BW_PATHING_SCENARIO"] = $scenario }
   if ($auto) { $childEnv["BW_PATHING_REACH_TEST"] = "watch" }
   foreach ($k in $childEnv.Keys) {

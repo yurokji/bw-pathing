@@ -34,11 +34,12 @@ bwapi/build/bin/PathOverlayTests.exe
 
 ## 두 모드 비교
 
-**화면으로** — 창 두 개, 왼쪽 Original, 오른쪽 Flow. 같은 시나리오(`8to12`: 드라군 24기), 부대 1·2번이 미리 지정돼 있다. 포커스가 있는 창에서 한 클릭·키 입력이 다른 창에도 똑같이 들어간다.
+**화면으로** — 창 두 개, 왼쪽 Original, 오른쪽 Flow. 같은 시나리오(`8to12`: 드라군 24기), 부대 1·2번이 미리 지정돼 있다. `--squads N`(1~8)을 주면 드라군 12기 부대가 N개이고 부대 1~N번에 지정된다. 한 번에 96기까지 선택할 수 있다. 포커스가 있는 창에서 한 클릭·키 입력이 다른 창에도 똑같이 들어간다.
 
 ```
 .\run-lost-temple.cmd --compare           직접 명령
 .\run-lost-temple.cmd --compare --auto    12시 스타트로 자동 이동, 끝나면 화면에 결과
+.\run-lost-temple.cmd --compare --auto --squads 8    여덟 부대(96기)로
 .\run-lost-temple.cmd --scenario 8to12 --mode 1    창 하나, Flow로 고정
 ```
 
@@ -69,6 +70,7 @@ bwapi\build\bin\flowbench.exe bwapi-run bwapi-run\maps --maps all --check fog_bu
 | | `fight` `runby` `war_cross` | 전쟁 중인 상대의 질럿으로 공격 이동, 싸우다 지나가기, 전쟁 중인 두 부대의 교행 |
 | `stress` | `war4` `turn4` | 네 플레이어, 여덟 종류 96기, 걷는 동안 건물 12채. 다음 스타트로 갔다가 그다음으로 / 출발한 곳으로 |
 | (이름으로만) | `plug` `vs_plug` | 길의 가장 좁은 곳을 서 있는 질럿으로 완전히 막았다가 나중에 연다 (자기 유닛 / 다른 플레이어의 유닛) |
+| | `large`: `bio192` `vs_army192` | 16부대 192기: 한 플레이어의 마린 / 두 플레이어(동맹)의 드라군 96기씩. `FLOWBENCH_TMAX=12000`과 함께 |
 | | `fidget` | 대기 애니메이션이 몸을 돌리는 유닛(히드라리스크, 마린)을 400프레임 세워 두었다가 몇 걸음 보낸다. 회전 검사용 |
 
 한 줄은 맵·시나리오·시드 하나를 두 모드로 돌린 결과다. `arr` 도착 수, `last` 마지막 유닛 도착 프레임, `mean` 평균 도착 프레임, `stop` 도착 전 서 있던 프레임의 비율, `msmax` 가장 느린 프레임(ms). 끝에 시나리오별 요약표가 나온다. 도착하지 못한 유닛은 한도(6000프레임. `FLOWBENCH_TMAX`로 바꿀 수 있다)에 도착한 것으로 센다.
@@ -102,11 +104,12 @@ bwapi\build\bin\flowbench.exe bwapi-run bwapi-run\maps --maps all --check fog_bu
 | `FLOWBENCH_LEFT=1` | 도착하지 못한 유닛의 위치 |
 | `FLOWBENCH_SEED_ONLY=k` | 시드 k만 |
 | `FLOWBENCH_TMAX=n` | 한 실행의 한도 프레임 (기본 6000) |
+| `FLOWBENCH_RECLICK=all:n`, `stuck:n` | 다시 클릭하는 플레이어: 마지막 명령을 n프레임마다 미도착 유닛 전부에게 / 그동안 거의 나아가지 못한 유닛에게만 다시 내린다. 두 모드 모두에 적용된다 |
 | `FLOWBENCH_SLOW=ms` | 이보다 느린 프레임마다 Flow가 그 프레임에 한 일을 한 줄 (stderr) |
 
 `bystand`와 `build`는 길을 막는 배치를 만들지 않는다. 놓은 뒤에도 드라군보다 사방 4px 큰 상자가 픽셀 단위로 이어서 지나갈 수 있어야 그 자리에 놓는다.
 
-런처 경로(BWAPI 포함)로 한 번 확인하려면 `BW_PATHING_SCENARIO=8to12`, `BW_PATHING_REACH_TEST=1`, `BW_PATHING_FOLLOW_MODE=0|1`을 주고 `BWAPILauncher.exe`를 실행한다. 결과는 `follow_reach_last.txt`(또는 `BW_PATHING_REACH_OUT`)에 적힌다.
+런처 경로(BWAPI 포함)로 한 번 확인하려면 `BW_PATHING_SCENARIO=8to12`, `BW_PATHING_REACH_TEST=1`, `BW_PATHING_FOLLOW_MODE=0|1`을 주고 `BWAPILauncher.exe`를 실행한다. 부대 수는 `BW_PATHING_SQUADS=1..8` (기본 2). 결과는 `follow_reach_last.txt`(또는 `BW_PATHING_REACH_OUT`)에 적힌다.
 
 경로 점 목록·말풍선·이전/새 경로 비교는 OpenBW UI가 선택 유닛에 그린다 (`play_draw_path_overlay`). 규격은 `docs/play-ui.md` §15. 색·심볼 약속은 그 표와 `docs/PLAN.md` 시각화 절.
 

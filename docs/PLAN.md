@@ -187,11 +187,12 @@ ini 키는 `overlay/bwapi-overlay.ini.example` (`ai = PathOverlay.dll`, Lost Tem
 ```
 .\run-lost-temple.cmd --compare            창 두 개. 왼쪽 Original, 오른쪽 Flow. 입력은 양쪽에 똑같이 들어간다
 .\run-lost-temple.cmd --compare --auto     12시 스타트로 자동 이동, 끝나면 화면에 도착 수와 프레임
+.\run-lost-temple.cmd --compare --auto --squads 8    드라군 여덟 부대 (1~8, 기본 2)
 .\run-lost-temple.cmd --scenario 8to12 --mode 1    창 하나, Flow 고정
 bwapi\build\bin\flowbench.exe bwapi-run bwapi-run\maps --maps all --seeds 2 --csv out.csv
 ```
 
-`flowbench`는 BWAPI도 창도 없이 엔진만 돌린다. 시나리오 그룹(`--scen base|versus|units|orders|stress`), 쌍 검사(`--check`), 열의 뜻은 `overlay/README.md`.
+`flowbench`는 BWAPI도 창도 없이 엔진만 돌린다. 시나리오 그룹(`--scen base|versus|large|units|orders|stress`), 쌍 검사(`--check`), 열의 뜻은 `overlay/README.md`.
 
 `run-human.sh` 는 Linux/WSL 용.
 

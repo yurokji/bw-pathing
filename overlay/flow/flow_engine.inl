@@ -249,6 +249,7 @@ enum {
 	kFlowTerrainReach = 12,      // room around a place: walls are looked for this many 8-pixel tiles each way
 	kFlowGiveWayNarrower = 3,    // of two units of different players, the one with this many tiles less room goes first
 	kFlowGiveWayLong = 96,       // ... but one that has stood this long gives way by the players' numbers alone
+	kFlowAnimalRest = 75,        // a neutral animal rests for at most this many frames between two walks (order_Critter)
 	kFlowAvoidDelay = 12,        // frames after its order before a unit's road is looked over for oncoming units
 	kFlowAvoidNarrow = 13,       // a passage: ground less than this many cells from a wall
 	kFlowAvoidBand = 3,          // a unit's road is taken to be this many cells wide to each side
@@ -2830,6 +2831,15 @@ bool flow_follow(unit_t* u, execute_movement_struct& ems) {
 				bool a_first = a->owner < u->owner;
 				if (room_a + kFlowGiveWayNarrower <= room_u) a_first = true;
 				else if (room_u + kFlowGiveWayNarrower <= room_a && u->flow_stall < kFlowGiveWayLong) a_first = false;
+				// A neutral animal belongs to no player and gives way to
+				// nobody: when it is kept from walking on, it is this unit
+				// that has to. (By the numbers alone the player's unit always
+				// went first. An animal on its way into a passage and the
+				// dragoons on their way out of it stood there for 1,600
+				// frames.) One that has stood for no longer than animals rest
+				// between two walks is not kept from anything: it leaves by
+				// itself.
+				if (a->owner >= 8 && flow_seen_idle((int)u->owner, a) > kFlowAnimalRest) a_first = true;
 				if (!a_first) continue;
 			}
 			// (at war with it, and it has just struck or fired: that is no

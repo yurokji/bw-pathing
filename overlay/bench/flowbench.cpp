@@ -80,7 +80,7 @@ struct BenchScenario {
 	int plug = 0;        // standing units close that route completely, and walk on this many frames after a lone unit would have reached them (0 = none)
 	int plug_owner = 0;  //   ... and the player they belong to
 	bool extra = false;  // not part of the comparison table: run only when named
-	const char* group = "base";  // base, versus, units, orders
+	const char* group = "base";  // base, versus, large, units, orders, stress
 	int players = 1;         // 2: some squads belong to a second player
 	bool allied = true;      // the two players: allied (nobody shoots) or at war
 	int bystander_owner = 0;
@@ -138,8 +138,36 @@ struct BenchResult {
 	int first_touch = -1;    // first frame a unit of player 0 walked into a unit its player cannot see
 	int marker_unseen = 0;   // marker units player 0 could not see when the run ended
 	long long overlap = 0, terrain = 0;  // rule audit of this run
+	// Up to the frame the last unit arrived (or the end of the run):
+	int clicks = 0;          // orders given again (FLOWBENCH_RECLICK), of up to twelve units each
+	long long finds = 0;     // original: times a unit had a path looked for
+	long long nodes = 0;     //   ... and the nodes those searches opened
+	int fields = 0;          // flow: searches over the whole map (shared by all who go the same way)
+	int locals = 0;          //   ... and searches of the window around a unit
+	double ms_total = 0;     // thread time of all those frames
 	int foreign_push = 0;    // unit-frames a unit held a request to make way from another player's unit
 };
+
+// FLOWBENCH_RECLICK=<who>:<frames>: a player who keeps clicking. Every so many
+// frames after the last order, that order is given again to the units that
+// have not arrived: "all" of them, or the "stuck" ones, which are those that
+// got no further since the last look than a quarter of what they can walk in
+// that time (standing, or going round in circles).
+struct BenchReclick {
+	int who = 0;  // 0 nobody, 1 all, 2 stuck
+	int every = 0;
+};
+const BenchReclick kReclick = [] {
+	BenchReclick r;
+	const char* e = std::getenv("FLOWBENCH_RECLICK");
+	const char* c = e ? std::strchr(e, ':') : nullptr;
+	if (!c) return r;
+	r.every = std::atoi(c + 1);
+	const std::string who(e, c);
+	if (r.every > 0) r.who = who == "all" ? 1 : who == "stuck" ? 2 : 0;
+	if (!r.who) std::fprintf(stderr, "FLOWBENCH_RECLICK=%s not understood: all:<frames> or stuck:<frames>\n", e);
+	return r;
+}();
 
 // Frames a row may run before it is cut off. FLOWBENCH_TMAX=<n> gives it
 // more: for telling a walk that takes longer than that from one that never ends.
@@ -356,6 +384,31 @@ std::vector<BenchScenario> all_scenarios() {
 		s.group = "versus";
 		s.players = 2;
 		for (int i = 0; i < 8; ++i) {
+			s.squads.push_back(squad_of(i % 2, UnitTypes::Protoss_Dragoon, 12, 0, i));
+			s.orders.push_back(order(8, i, 1));
+		}
+		v.push_back(s);
+	}
+	// --- armies at the supply limit (200 a player): the more squads share a
+	// road, the more it matters how they walk it
+	{
+		// 192 marines of one player: 16 squads.
+		BenchScenario s;
+		s.name = "bio192";
+		s.group = "large";
+		for (int i = 0; i < 16; ++i) {
+			s.squads.push_back(squad(UnitTypes::Terran_Marine, 12, 0, i));
+			s.orders.push_back(order(8, i, 1));
+		}
+		v.push_back(s);
+	}
+	{
+		// 96 dragoons of each of two allied players: 16 squads.
+		BenchScenario s;
+		s.name = "vs_army192";
+		s.group = "large";
+		s.players = 2;
+		for (int i = 0; i < 16; ++i) {
 			s.squads.push_back(squad_of(i % 2, UnitTypes::Protoss_Dragoon, 12, 0, i));
 			s.orders.push_back(order(8, i, 1));
 		}
@@ -1501,6 +1554,7 @@ BenchResult run_one(global_state& global, const std::string& maps_dir, const std
 		int speed = 0;
 		int ex = 0, ey = 0;    // exact position after the last frame, 1/256 pixel
 		bool have_exact = false;
+		xy look{};             // where it was when the player last looked (FLOWBENCH_RECLICK)
 	};
 	std::vector<xy> home(sc.squads.size());  // where each squad stood, for the round trip
 	for (size_t i = 0; i < sc.squads.size(); ++i) {
@@ -1574,6 +1628,16 @@ BenchResult run_one(global_state& global, const std::string& maps_dir, const std
 	}
 
 	double ms_sum = 0, ms_max = 0, ms_max_run = 0;
+	bool work_done = false;  // the last unit has arrived: what is worked out after that is not part of the walk
+	auto count_work = [&]() {
+		const auto& c = bp->f.path_count;
+		res.finds = c.finds;
+		res.nodes = c.nodes;
+		const auto& w = bp->f.flow_world();
+		res.fields = w.n_full + w.n_around + w.n_seen_look + w.n_avoid_look;
+		res.locals = w.n_reach + w.n_way + w.n_park + w.n_yield + w.n_may_park;
+		res.ms_total = ms_sum;
+	};
 	int frames = 0;
 	int idle_run = 0;
 	res.settle = kTMax;
@@ -1595,6 +1659,25 @@ BenchResult run_one(global_state& global, const std::string& maps_dir, const std
 				}
 			}
 			bp->issue(sc.squads[(size_t)o.squad], target_of(o.to), o.kind);
+		}
+		if (kReclick.who && frame >= last_order_frame && (frame - last_order_frame) % kReclick.every == 0) {
+			for (const auto& o : sc.orders) {
+				if (o.frame != last_order_frame) continue;
+				BenchSquad again;
+				again.owner = sc.squads[(size_t)o.squad].owner;
+				for (auto& t : tr) {
+					if (t.squad != o.squad || t.dead || t.arrive >= 0 || !t.u->sprite) continue;
+					const xy p = t.u->sprite->position;
+					const double dx = p.x - t.look.x, dy = p.y - t.look.y;
+					const double far = t.u->flingy_top_speed.raw_value / 256.0 * kReclick.every / 4;
+					t.look = p;
+					if (frame == last_order_frame) continue;  // it has only just been told
+					if (kReclick.who == 1 || dx * dx + dy * dy < far * far) again.units.push_back(t.u);
+				}
+				if (again.units.empty()) continue;
+				bp->issue(again, target_of(o.to), o.kind);
+				res.clicks += ((int)again.units.size() + 11) / 12;
+			}
 		}
 		if (frame == last_order_frame && last_order_frame > 8 && std::getenv("FLOWBENCH_STATS")) {
 			// Where the last order finds the units: a mode that walks faster
@@ -1924,6 +2007,10 @@ BenchResult run_one(global_state& global, const std::string& maps_dir, const std
 			// (at rest: the order its kind of unit goes back to when it has none)
 			if (t.u->order_type->id != Orders::PlayerGuard && t.u->order_type != t.u->unit_type->return_to_idle) all_idle = 0;
 		}
+		if (!work_done) {
+			count_work();
+			work_done = all_arrived && frame >= last_order_frame;
+		}
 		// (a dead unit neither holds the others up nor counts as arrived)
 		if (const char* sn = std::getenv("FLOWBENCH_SNAP")) {
 			// "frame,x0,y0,x1,y1[,every,count]": the ground and every unit on
@@ -1994,16 +2081,18 @@ BenchResult run_one(global_state& global, const std::string& maps_dir, const std
 					const xy p = o->sprite->position;
 					if (scripted || p.x < x0 || p.x > x1 || p.y < y0 || p.y > y1) continue;
 					const auto& bb = o->unit_finder_bounding_box;
-					std::fprintf(stderr, "  * u=%d pos=%d,%d box=%d,%d..%d,%d\n", (int)o->index, p.x, p.y, bb.from.x, bb.from.y, bb.to.x, bb.to.y);
+					std::fprintf(stderr, "  * u=%d owner=%d pos=%d,%d box=%d,%d..%d,%d heading=%d order=%d/%d state=%d move target=%d,%d idle=%d room=%d\n", (int)o->index, (int)o->owner, p.x, p.y,
+					             bb.from.x, bb.from.y, bb.to.x, bb.to.y, (int)(uint8_t)o->heading.raw_value, (int)o->order_type->id, (int)o->order_state, (int)o->movement_state,
+					             o->move_target.pos.x, o->move_target.pos.y, o->flow_idle, bp->f.flow_terrain_room(p));
 				}
 				for (size_t i = 0; i < tr.size(); ++i) {
 					const unit_t* u = tr[i].u;
 					const xy p = u->sprite->position;
 					if (p.x < x0 - 64 || p.x > x1 + 64 || p.y < y0 - 64 || p.y > y1 + 64) continue;
-					std::fprintf(stderr, "  %c u=%d pos=%d,%d %s park=%d slot=%d,%d way=%d,%d stall=%d idle=%d push=%d cost=%u\n",
+					std::fprintf(stderr, "  %c u=%d pos=%d,%d %s park=%d slot=%d,%d way=%d,%d stall=%d idle=%d push=%d cost=%u heading=%d room=%d\n",
 					             (char)(i < 10 ? '0' + i : 'a' + (i - 10) % 26), (int)u->index, p.x, p.y, u->path ? "walk" : "stop", u->flow_park,
 					             u->flow_slot_x, u->flow_slot_y, u->flow_way_x, u->flow_way_y, u->flow_stall, u->flow_idle,
-					             (int)(u->flow_push_until > frame), u->flow_cost);
+					             (int)(u->flow_push_until > frame), u->flow_cost, (int)(uint8_t)u->heading.raw_value, bp->f.flow_terrain_room(p));
 				}
 			}
 		}
@@ -2547,7 +2636,7 @@ int main(int argc, char** argv) {
 		return bad ? 1 : 0;
 	}
 	FILE* cf = csv.empty() ? nullptr : std::fopen(csv.c_str(), "w");
-	if (cf) std::fprintf(cf, "map,scenario,mode,seed,units,arrived,makespan,mean_arrival,stop_ratio,settle,ms_avg,ms_max,ms_max_run,dead\n");
+	if (cf) std::fprintf(cf, "map,scenario,mode,seed,units,arrived,makespan,mean_arrival,stop_ratio,settle,ms_avg,ms_max,ms_max_run,dead,clicks,finds,nodes,fields,locals,ms_total\n");
 
 	std::printf("%-28s %-9s %4s | %7s %8s %8s %6s %7s | %7s %8s %8s %6s %7s | %6s %6s\n", "map", "scenario", "seed",
 	            "arr0", "last0", "mean0", "stop0", "msmax0", "arr1", "last1", "mean1", "stop1", "msmax1", "last%", "mean%");
@@ -2592,9 +2681,10 @@ int main(int argc, char** argv) {
 					}
 					have[mode] = r[mode].ok;
 					if (r[mode].ok && cf) {
-						std::fprintf(cf, "\"%s\",%s,%d,%d,%d,%d,%d,%.1f,%.4f,%d,%.3f,%.3f,%.3f,%d\n", map.c_str(), sc.name, mode, seed,
+						std::fprintf(cf, "\"%s\",%s,%d,%d,%d,%d,%d,%.1f,%.4f,%d,%.3f,%.3f,%.3f,%d,%d,%lld,%lld,%d,%d,%.1f\n", map.c_str(), sc.name, mode, seed,
 						             r[mode].units, r[mode].arrived, r[mode].makespan, r[mode].mean_arrival, r[mode].stop_ratio,
-						             r[mode].settle, r[mode].ms_avg, r[mode].ms_max, r[mode].ms_max_run, r[mode].dead);
+						             r[mode].settle, r[mode].ms_avg, r[mode].ms_max, r[mode].ms_max_run, r[mode].dead,
+						             r[mode].clicks, r[mode].finds, r[mode].nodes, r[mode].fields, r[mode].locals, r[mode].ms_total);
 						std::fflush(cf);
 					}
 				}

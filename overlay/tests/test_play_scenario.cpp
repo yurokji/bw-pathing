@@ -17,6 +17,10 @@ int run_play_scenario_tests() {
   if (play_scenario_dragoons(PLAY_SCENARIO_8TO12) != 24) fail("24 dragoons");
   if (play_scenario_pylons(PLAY_SCENARIO_NONE) != 0) fail("none pylons");
 
+  if (play_scenario_squads(nullptr) != 2 || play_scenario_squads("") != 2) fail("squads: two when not given");
+  if (play_scenario_squads("1") != 1 || play_scenario_squads("8") != 8) fail("squads: one to eight");
+  if (play_scenario_squads("0") != 2 || play_scenario_squads("9") != 2 || play_scenario_squads("12") != 2) fail("squads: out of range");
+
   int dx = 0, dy = 0;
   play_scenario_clock_dir(12, &dx, &dy);
   if (dx != 0 || dy != -1000) fail("clock 12 is up");

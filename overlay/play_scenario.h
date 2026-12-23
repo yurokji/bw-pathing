@@ -14,6 +14,15 @@ inline int play_scenario_pylons(int id) { return id == PLAY_SCENARIO_8TO12 ? 8 :
 inline int play_scenario_gateways(int id) { return id == PLAY_SCENARIO_8TO12 ? 3 : 0; }
 inline int play_scenario_dragoons(int id) { return id == PLAY_SCENARIO_8TO12 ? 24 : 0; }
 
+// How many squads of twelve dragoons the scenario starts with:
+// BW_PATHING_SQUADS=1..8 (`run-lost-temple --squads`), 2 when it is not set.
+// Eight are 96 dragoons, 192 of the 200 supply a player can have.
+enum { PLAY_SCENARIO_SQUADS = 2, PLAY_SCENARIO_SQUADS_MAX = 8, PLAY_SCENARIO_SQUAD_SIZE = 12 };
+inline int play_scenario_squads(const char* value) {
+  if (!value || value[0] < '1' || value[0] > '0' + PLAY_SCENARIO_SQUADS_MAX || value[1]) return PLAY_SCENARIO_SQUADS;
+  return value[0] - '0';
+}
+
 // hour 1..12, y-down pixels, components * 1000. hour 12 = (0,-1000).
 inline void play_scenario_clock_dir(int hour, int* dx, int* dy) {
   static const int kdx[13] = {0, 500, 866, 1000, 866, 500, 0, -500, -866, -1000, -866, -500, 0};

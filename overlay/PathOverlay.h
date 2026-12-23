@@ -17,6 +17,8 @@ private:
   int spawn_n_ = 0;
   int spawn_pylon_n_ = 0;
   void spawn_range(int from, int to);
+  int army_n_ = 0;
+  void spawn_army();
 
   int reach_on_ = 0;
   int reach_issued_ = 0;
@@ -25,8 +27,9 @@ private:
   int reach_watch_ = 0;
   char reach_result_[96] {};
   BWAPI::Position reach_dest_ {0, 0};
-  FollowReachUnit reach_tr_[32] {};
-  int reach_ids_[32] {};
+  enum { ReachMax = PLAY_SCENARIO_SQUADS_MAX * PLAY_SCENARIO_SQUAD_SIZE };
+  FollowReachUnit reach_tr_[ReachMax] {};
+  int reach_ids_[ReachMax] {};
   int reach_n_ = 0;
   char reach_out_[512] {};
   void reach_write(const char* status, int arrived, int total, int stuck, int frames);
