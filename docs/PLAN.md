@@ -54,7 +54,7 @@ OpenBW가 찾는 MPQ 이름 (작업 디렉터리):
 2. **탐색** — 지금 위치 → 목적지. 먼 길(리전 A*) + 가까운 길(컨투어 A*). 기본은 **땅 + 서 있는 유닛**만. 걸어가는 아군은 없다.
 3. **몸** — 다음 점을 향해 한 걸음. 쿵해야 남을 본다.
 
-Flow 모드는 2와 3을 함께 바꾼다 (아래 추종 모드 절). 1과 몸의 물리 규칙(크기·속도·회전 속도·지형 충돌·유닛끼리 겹치지 않음)은 그대로다.
+Flow 모드는 2와 3을 함께 바꾼다 (아래 추종 모드 절). 1과 몸의 물리 규칙(크기·속도·회전 속도·지형 충돌·유닛끼리 겹치지 않음)은 그대로다. 대전에서는 플레이어마다 자기가 본 것만 쓰고, 남의 유닛을 움직이지 않는다.
 
 추종 중에는 우회가 없다. 30프레임마다 “정찰”은 길을 다시 안 짠다.
 
@@ -89,11 +89,13 @@ Flow 모드는 2와 3을 함께 바꾼다 (아래 추종 모드 절). 1과 몸�
 | Id | 이름 | 동작 |
 |---|---|---|
 | 0 | Original | 원작 `UM_FollowPath` / `UM_FixCollision`. **기본값**. 손대지 않는다 |
-| 1 | Flow | 유닛 크기별 "설 수 있는 칸" 격자 + 목적지별 맵 전체 비용장(부대 공유) + 매 프레임 방향 선택 + 도착 자리 배정 |
+| 1 | Flow | 플레이어·유닛 크기별 "설 수 있는 칸" 격자 + 목적지별 맵 전체 비용장(부대 공유) + 매 프레임 방향 선택 + 도착 자리 배정 |
 
 두 모드에서 같은 것: 유닛 크기, 최고 속도·가속, 회전 속도, 지형 충돌, 유닛끼리 겹치지 않는 규칙. Flow에 겹침 허용이나 밀어내기는 없다.
 
-Flow가 적용되는 유닛: 지상 전투 유닛이 **지점**으로 이동할 때. 일꾼, 건물, 유닛을 쫓는 이동은 Original로 걷는다.
+대전 규칙 (설계 문서 "대전 규칙"): 길을 비켜 달라는 요청은 같은 플레이어의 유닛에게만 간다. 플레이어는 지형, 자기 유닛, 자기가 본 건물, 지금 화면에 보이는 남의 유닛의 위치와 움직임만 쓴다. 남의 유닛과 통로에서 마주치면 지형이 주는 자리가 좁은 쪽, 그다음은 번호가 낮은 플레이어가 먼저 간다.
+
+Flow가 적용되는 유닛: 지상 전투 유닛이 **지점**으로 이동할 때 (이동, 공격 이동, 순찰). 일꾼, 건물, 유닛을 쫓는 이동은 Original로 걷는다.
 
 - **F6** — `0 orig` / `1 flow` 순환. 선택 중이면 그 유닛에 적용.
 - 명령을 낼 때 전역 모드를 상속. 한 번도 지정하지 않은 유닛은 Original.
@@ -108,8 +110,8 @@ Flow가 적용되는 유닛: 지상 전투 유닛이 **지점**으로 이동할 
 | `overlay/flow/flow_field.h` | 목적지까지의 비용장 (Dial Dijkstra) |
 | `overlay/flow/flow_steer.h` | 프레임별 방향 선택, 닿기까지 시간, 길 요청 영역 |
 | `overlay/flow/flow_detour.h` | 서 있는 유닛을 정확한 상자로 놓고 돌아가는 국소 계획, 주차 자리 탐색 |
-| `overlay/flow/flow_engine.inl` | 엔진 연결: 격자·비용장 관리, 통행 우선권, 길 비켜 주기, 주차, 한 걸음 |
-| `overlay/bench/flowbench.cpp` | 두 모드 수치 비교 |
+| `overlay/flow/flow_engine.inl` | 엔진 연결: 대전 규칙, 격자·비용장 관리, 통행 우선권, 길 비켜 주기, 마주 오는 흐름 피하기, 주차, 한 걸음 |
+| `overlay/bench/flowbench.cpp` | 두 모드 수치 비교, 규칙 검사, 쌍 검사 |
 
 테스트는 `PathOverlayTests` 하나다 (`overlay/tests/`). Flow의 헤더 네 개는 엔진 없이 `test_flow.cpp`에서 검사한다. 엔진에 붙은 동작(도착 수, 시간)은 `flowbench`가 본다.
 
@@ -189,7 +191,7 @@ ini 키는 `overlay/bwapi-overlay.ini.example` (`ai = PathOverlay.dll`, Lost Tem
 bwapi\build\bin\flowbench.exe bwapi-run bwapi-run\maps --maps all --seeds 2 --csv out.csv
 ```
 
-`flowbench`는 BWAPI도 창도 없이 엔진만 돌린다. 시나리오와 열의 뜻은 `overlay/README.md`.
+`flowbench`는 BWAPI도 창도 없이 엔진만 돌린다. 시나리오 그룹(`--scen base|versus|units|orders|stress`), 쌍 검사(`--check`), 열의 뜻은 `overlay/README.md`.
 
 `run-human.sh` 는 Linux/WSL 용.
 
@@ -211,7 +213,7 @@ git remote add upstream https://github.com/OpenBW/bwapi.git    # bwapi 쪽
 이미 동작 (코드 + 테스트 + 창 없는 실행):
 
 - `bwapi/build/bin/PathOverlayTests.exe` 전부 통과
-- `flowbench` 전 맵·10개 시나리오·시드 2개: 결과 표는 설계 문서에 있다
+- `flowbench` 전 맵: 한 플레이어 10개 시나리오(시드 5개), 두 플레이어, 다른 유닛, 다른 명령과 싸움, 네 플레이어. 매 프레임 규칙 검사와 쌍 검사(다른 플레이어의 정보를 쓰지 않는가, 게임 상태를 복사해도 똑같이 이어지는가) 포함. 결과 표는 설계 문서에 있다
 - 런처 경로(BWAPI + PathOverlay.dll)에서 로스트템플 8시→12시 드라군 24기: 두 모드 모두 24/24 도착, Flow가 더 빠름
 - Release + `OPENBW_ENABLE_UI=1`: `PathOverlay.dll`, `libOpenBWData.dll`(SDL2), `BWAPILauncher.exe`, `flowbench.exe`
 - 선택 0x09, 우클릭 0x14, A/S/M/H/P, 그룹 0x13, 생산 0x1F, 경로 오버레이(범례·키 O)
@@ -224,12 +226,12 @@ git remote add upstream https://github.com/OpenBW/bwapi.git    # bwapi 쪽
 3. Flow 창에서 유닛을 선택하면 흰 격자 테두리와 `FLOW`가 보이는가, 걷는 모습이 떨리지 않는가
 4. 게이트웨이 D 드라군, Ctrl+1 그룹
 
-Flow에 아직 없는 것 (설계 문서 "넣지 않은 것" 절):
+Flow에 아직 없는 것 (설계 문서 "넣지 않은 것", "남은 문제"):
 
 - 이미 멈춘 유닛이나 명령과 무관한 유닛을 비켜 서게 하는 일. 지금은 돌아간다 (가까이는 주변 창 안에서, 멀리는 그 유닛들을 뺀 비용장을 맵 전체에 다시 계산해서)
-- 그래서 서 있는 유닛이 하나뿐인 통로를 다 막으면 지나가지 못한다. 그 앞에서 기다리다가 열리면 간다 (`flowbench --scen plug`로 확인)
-- 플레이어 구분. Flow는 유닛이 누구 것인지, 누가 무엇을 볼 수 있는지 가리지 않는다. 한 플레이어만 있는 비교에는 영향이 없지만 대전에 쓰려면 필요하다 (설계 문서 "남은 문제")
+- 그래서 서 있는 유닛이 하나뿐인 통로를 다 막으면 지나가지 못한다. 그 앞에서 기다리다가 열리면 간다 (`flowbench --scen plug,vs_plug`로 확인)
 - 일꾼, 유닛을 쫓는 이동
+- 격자와 비용장을 파일에 저장하는 일. 게임 상태를 복사하면 그대로 이어지지만, 그것들을 담지 않은 파일에서 불러온 게임은 다시 계산하고 끊기지 않은 게임과 다르게 흘러간다
 
 아직 없음 (play-ui.md 대비):
 

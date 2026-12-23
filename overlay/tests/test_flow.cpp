@@ -3,6 +3,7 @@
 #include "flow/flow_grid.h"
 #include "flow/flow_steer.h"
 
+#include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <string>
@@ -223,10 +224,10 @@ static void flow_grid_tests() {
             for (int dy = -want_clear; dy <= want_clear && !hit; ++dy) {
               for (int dx = -want_clear; dx <= want_clear && !hit; ++dx) hit = !flow_stand(g, x + dx, y + dy);
             }
-            if (hit) break;
+            if (hit || want_clear >= kFlowClearCap) break;
           }
         }
-        if (want_clear != flow_clear_at(g, x, y)) ++bad_clear;
+        if (std::min(want_clear, (int)kFlowClearCap) != flow_clear_at(g, x, y)) ++bad_clear;
       }
     }
     flow_check(bad_nb == 0, "allowed-step table matches flow_step_ok");
@@ -346,6 +347,12 @@ static void flow_field_tests() {
     flow_field_compute(g, 18, 1, 0, &shut, occ.data());
     flow_check(flow_cost(shut, 2, 1) == kFlowInf, "both gaps closed: no way");
     flow_check(flow_cost(shut, 14, 1) == flow_cost(plain, 14, 1), "both gaps closed: the goal's side still has its costs");
+    // Any value closes a cell: the caller keeps in it who closed it.
+    FlowField kinds;
+    std::vector<uint8_t> occ2((size_t)g.w * (size_t)g.h, 0);
+    occ2[(size_t)1 * (size_t)g.w + 10] = 2;
+    flow_field_compute(g, 18, 1, 0, &kinds, occ2.data());
+    flow_check(kinds.cost == around.cost, "a cell is closed whatever the value that closes it");
   }
   {
     // No step cuts the corner of a closed cell.
@@ -357,6 +364,54 @@ static void flow_field_tests() {
     flow_field_compute(g, 6, 5, 0, &around, occ.data());
     flow_check(flow_cost(plain, 5, 6) == (uint32_t)kFlowDiagonal, "open room: one diagonal step to the goal");
     flow_check(flow_cost(around, 5, 6) == 2u * (uint32_t)kFlowStraight, "closed cell beside the diagonal: two straight steps instead");
+  }
+  {
+    // Closed cells anywhere, the goal's own and the map's edge among them:
+    // the costs are those of the rule read step by step (no step onto a
+    // closed cell, no diagonal step past the corner of one).
+    uint32_t seed = 12345;
+    auto rnd = [&](int n) {
+      seed = seed * 1103515245u + 12345u;
+      return (int)((seed >> 16) % (uint32_t)n);
+    };
+    bool same = true;
+    for (int round = 0; round < 60; ++round) {
+      const int w = 12 + rnd(20), h = 12 + rnd(20);
+      std::vector<std::string> rows((size_t)h, std::string((size_t)w, '.'));
+      for (int i = 0; i < w * h / 8; ++i) rows[(size_t)rnd(h)][(size_t)rnd(w)] = '#';
+      const int gx = rnd(w), gy = rnd(h);
+      rows[(size_t)gy][(size_t)gx] = '.';
+      const FlowGrid g = flow_grid_from(rows);
+      std::vector<uint8_t> occ((size_t)w * (size_t)h, 0);
+      for (int i = 0; i < w * h / 10; ++i) occ[(size_t)rnd(w * h)] = (uint8_t)(1 + rnd(2));
+      FlowField f;
+      flow_field_compute(g, gx, gy, 0, &f, occ.data());
+      std::vector<uint32_t> want((size_t)w * (size_t)h, kFlowInf);
+      want[(size_t)gy * (size_t)w + (size_t)gx] = 0;
+      for (bool more = true; more;) {
+        more = false;
+        for (int y = 0; y < h; ++y) {
+          for (int x = 0; x < w; ++x) {
+            const uint32_t d = want[(size_t)y * (size_t)w + (size_t)x];
+            if (d == kFlowInf) continue;
+            for (int k = 0; k < 8; ++k) {
+              if (!flow_step_ok(g, x, y, kFlowDx[k], kFlowDy[k])) continue;
+              const size_t ni = (size_t)(y + kFlowDy[k]) * (size_t)w + (size_t)(x + kFlowDx[k]);
+              if (occ[ni]) continue;
+              if (k >= 4 && (occ[(size_t)y * (size_t)w + (size_t)(x + kFlowDx[k])] || occ[(size_t)(y + kFlowDy[k]) * (size_t)w + (size_t)x])) continue;
+              const int sur = flow_wall_surcharge(g.clear[ni] < 4 ? g.clear[ni] : 4);
+              const uint32_t nd = d + (uint32_t)(k >= 4 ? kFlowDiagonal + sur * 14 / 10 : kFlowStraight + sur);
+              if (nd < want[ni]) {
+                want[ni] = nd;
+                more = true;
+              }
+            }
+          }
+        }
+      }
+      same = same && want == f.cost;
+    }
+    flow_check(same, "closed cells: the costs of the rule read step by step");
   }
 
   {
@@ -426,6 +481,47 @@ static void flow_field_tests() {
     flow_check(flow_lookahead(g, f, px, py, 1, 1, flow_anchor_x(g, 5), flow_anchor_y(g, 2), 24, &aim), "lookahead off the grid");
     flow_check(aim.x == flow_anchor_x(g, 1) && aim.y == flow_anchor_y(g, 1), "off the grid: the aim is the cell's own anchor");
   }
+  {
+    // A wall goes up across the road after the field was computed. The
+    // field of the old grid leads into it, and its road ends there on a
+    // cell that is not the goal: the walk says so (dead_end), and from that
+    // cell there is no step. A field of the grid as it is has no such end.
+    const std::vector<std::string> open = {
+        "....................",
+        "....................",
+        "....................",
+        "....................",
+        "....................",
+    };
+    std::vector<std::string> walled = open;
+    for (size_t y = 0; y < walled.size() - 1; ++y) walled[y][10] = '#';
+    const FlowGrid g0 = flow_grid_from(open);
+    const FlowGrid g1 = flow_grid_from(walled);
+    FlowField old_f, new_f;
+    flow_field_compute(g0, 17, 2, 0, &old_f);
+    flow_field_compute(g1, 17, 2, 0, &new_f);
+    const int gpx = flow_anchor_x(g1, 17), gpy = flow_anchor_y(g1, 2);
+    FlowAim aim;
+    // Seen from a few cells before the wall.
+    bool ok = flow_lookahead(g1, old_f, flow_anchor_x(g1, 5), flow_anchor_y(g1, 2), 5, 2, gpx, gpy, 24, &aim);
+    flow_check(ok && aim.dead_end == 1, "old field: the walk ends at the new wall and says so");
+    flow_check(aim.at_goal == 0, "old field: the end of the walk is not the goal");
+    // Standing at the wall, on the cell's own anchor: no step.
+    ok = flow_lookahead(g1, old_f, flow_anchor_x(g1, 9), flow_anchor_y(g1, 2), 9, 2, gpx, gpy, 24, &aim);
+    flow_check(!ok && aim.dead_end == 1, "old field: no step at the wall, and the walk says why");
+    // The field of the grid as it is: a walk from every cell, with no end short of the goal.
+    int ends = 0, stuck = 0;
+    for (int y = 0; y < g1.h; ++y) {
+      for (int x = 0; x < g1.w; ++x) {
+        if (!flow_stand(g1, x, y) || (x == 17 && y == 2)) continue;
+        const bool step = flow_lookahead(g1, new_f, flow_anchor_x(g1, x), flow_anchor_y(g1, y), x, y, gpx, gpy, 64, &aim);
+        if (aim.dead_end) ++ends;
+        if (!step) ++stuck;
+      }
+    }
+    flow_check(ends == 0, "field of the grid as it is: no walk ends short of the goal");
+    flow_check(stuck == 0, "field of the grid as it is: a step from every cell");
+  }
 }
 
 static FlowSelf flow_self_at(float x, float y, float px, float py) {
@@ -454,6 +550,175 @@ static FlowNeighbor flow_neighbor_at(float x, float y, float vx = 0.0f, float vy
   n.weight = weight;
   n.id = 0;
   return n;
+}
+
+// A building goes up or comes down: the grid and the fields are brought up to
+// date around it, and have to end up exactly as if worked out from nothing.
+static void flow_update_tests() {
+  uint32_t rs = 2463534242u;
+  auto rnd = [&](int n) {
+    rs ^= rs << 13;
+    rs ^= rs >> 17;
+    rs ^= rs << 5;
+    return (int)(rs % (uint32_t)n);
+  };
+  int bad_clear = 0, bad_nb = 0, bad_comp = 0, bad_field = 0, bad_kept = 0;
+  int repaired = 0, gave_up = 0, wholes = 0, updates = 0, split_or_merge = 0, frames = 0, batch_wholes = 0, told_frames = 0;
+  FlowGridScratch gs;
+  FlowRepair rp;
+  for (int round = 0; round < 60; ++round) {
+    const int w = 40 + rnd(90), h = 40 + rnd(90);
+    FlowGrid g;
+    g.w = w;
+    g.h = h;
+    g.stand.assign((size_t)w * (size_t)h, 1);
+    // Terrain: walls with gaps, and scattered blocks.
+    std::vector<uint8_t> base((size_t)w * (size_t)h, 1);
+    for (int k = 0; k < 6 + rnd(10); ++k) {
+      const bool horiz = rnd(2) != 0;
+      const int at = 4 + rnd((horiz ? h : w) - 8), from = rnd(horiz ? w : h), len = 6 + rnd(horiz ? w : h), gap = rnd(len), thick = 1 + rnd(3);
+      for (int i = from; i < from + len && i < (horiz ? w : h); ++i) {
+        if (i >= from + gap && i < from + gap + 3 + rnd(3)) continue;
+        for (int t = 0; t < thick; ++t) {
+          const int x = horiz ? i : at + t, y = horiz ? at + t : i;
+          if (x < w && y < h) base[(size_t)y * (size_t)w + (size_t)x] = 0;
+        }
+      }
+    }
+    g.stand = base;
+    flow_grid_finish(&g);
+    // Buildings, as rectangles of cells on top of the terrain.
+    std::vector<FlowCellRect> boxes;
+    auto apply = [&](const FlowCellRect& b, std::vector<uint8_t>* stand) {
+      for (int y = std::max(b.y0, 0); y <= std::min(b.y1, h - 1); ++y) {
+        for (int x = std::max(b.x0, 0); x <= std::min(b.x1, w - 1); ++x) (*stand)[(size_t)y * (size_t)w + (size_t)x] = 0;
+      }
+    };
+    // A few fields to keep up to date.
+    std::vector<FlowField> fields;
+    for (int k = 0; k < 3; ++k) {
+      for (int tries = 0; tries < 50; ++tries) {
+        const int gx = rnd(w), gy = rnd(h);
+        if (!flow_stand(g, gx, gy)) continue;
+        fields.emplace_back();
+        flow_field_compute(g, gx, gy, 0, &fields.back());
+        break;
+      }
+    }
+    std::vector<std::vector<FlowCellRect>> behind(fields.size());  // changes each field has not been brought through yet
+    // Every other round as the engine does it: several changes in a frame,
+    // and the components, when they may have split or joined, once after
+    // the last of them.
+    const bool batched = (round & 1) != 0;
+    const bool told = batched || (round & 2) != 0;  // (the other rounds: the update does the whole map itself)
+    for (int stepn = 0; stepn < 40; ++stepn) {
+      const int comp_n_before = g.comp_n;
+      const int n_changes = batched ? 1 + rnd(4) : 1;
+      bool comp_stale = false;
+      std::vector<FlowCellRect> changed;
+      for (int ci = 0; ci < n_changes; ++ci) {
+      FlowCellRect b;
+      const bool remove = !boxes.empty() && rnd(3) == 0;
+      if (remove) {
+        const size_t i = (size_t)rnd((int)boxes.size());
+        b = boxes[i];
+        boxes.erase(boxes.begin() + (long)i);
+        for (int y = std::max(b.y0, 0); y <= std::min(b.y1, h - 1); ++y) {
+          for (int x = std::max(b.x0, 0); x <= std::min(b.x1, w - 1); ++x) g.stand[(size_t)y * (size_t)w + (size_t)x] = base[(size_t)y * (size_t)w + (size_t)x];
+        }
+        for (const auto& o : boxes) {
+          if (o.x1 >= b.x0 && o.x0 <= b.x1 && o.y1 >= b.y0 && o.y0 <= b.y1) apply(o, &g.stand);
+        }
+      } else {
+        b.x0 = rnd(w) - 2;
+        b.y0 = rnd(h) - 2;
+        b.x1 = b.x0 + rnd(rnd(4) ? 8 : 30);
+        b.y1 = b.y0 + rnd(rnd(4) ? 8 : 30);
+        boxes.push_back(b);
+        apply(b, &g.stand);
+      }
+      flow_grid_update(&g, b.x0, b.y0, b.x1, b.y1, &gs, told ? &comp_stale : nullptr);
+      ++updates;
+      changed.push_back(b);
+      }
+      if (comp_stale) {
+        flow_grid_components(&g);
+        ++wholes;
+        if (batched) ++batch_wholes;
+      }
+      ++frames;
+      if (told) ++told_frames;
+      // The grid, against one finished from nothing.
+      FlowGrid fresh;
+      fresh.w = w;
+      fresh.h = h;
+      fresh.stand = g.stand;
+      flow_grid_finish(&fresh);
+      if (fresh.comp_n != (int)([&] {
+            std::vector<int> seen;
+            for (int c : g.comp) {
+              if (c >= 0 && std::find(seen.begin(), seen.end(), c) == seen.end()) seen.push_back(c);
+            }
+            return seen.size();
+          })()) ++bad_comp;
+      std::vector<int> a2b((size_t)g.comp_n + 1, -1), b2a((size_t)fresh.comp_n + 1, -1);
+      for (size_t i = 0; i < g.stand.size(); ++i) {
+        if (g.clear[i] != fresh.clear[i]) ++bad_clear;
+        if (g.nb[i] != fresh.nb[i]) ++bad_nb;
+        const int ca = g.comp[i], cb = fresh.comp[i];
+        if ((ca < 0) != (cb < 0)) {
+          ++bad_comp;
+          continue;
+        }
+        if (ca < 0) continue;
+        if (a2b[(size_t)ca] < 0) a2b[(size_t)ca] = cb;
+        if (b2a[(size_t)cb] < 0) b2a[(size_t)cb] = ca;
+        if (a2b[(size_t)ca] != cb || b2a[(size_t)cb] != ca) ++bad_comp;
+      }
+      if (fresh.comp_n != comp_n_before) ++split_or_merge;
+      // The fields. Some are brought up to date at once, some only after
+      // several changes.
+      for (size_t fi = 0; fi < fields.size(); ++fi) {
+        behind[fi].insert(behind[fi].end(), changed.begin(), changed.end());
+        if (rnd(3) == 0 && stepn != 39) continue;
+        FlowField& f = fields[fi];
+        const std::vector<uint32_t> before = f.cost;
+        const bool tight = rnd(5) == 0;
+        const bool ok = flow_field_repair(g, &f, behind[fi].data(), (int)behind[fi].size(), tight ? 30 + (size_t)rnd(200) : (size_t)w * (size_t)h * 4, &rp);
+        FlowField want;
+        if (flow_stand(g, f.gx, f.gy)) flow_field_compute(g, f.gx, f.gy, 0, &want);
+        if (ok) {
+          ++repaired;
+          if (f.cost != want.cost) ++bad_field;
+          behind[fi].clear();
+        } else {
+          ++gave_up;
+          if (f.cost != before) ++bad_kept;
+          if (!tight && flow_stand(g, f.gx, f.gy)) ++bad_field;  // nothing to give up for
+          // As the caller does: afresh, or (the goal is built over) another goal.
+          if (!flow_stand(g, f.gx, f.gy)) {
+            for (int tries = 0; tries < 500; ++tries) {
+              const int gx = rnd(w), gy = rnd(h);
+              if (!flow_stand(g, gx, gy)) continue;
+              flow_field_compute(g, gx, gy, 0, &f);
+              break;
+            }
+          } else f = want;
+          behind[fi].clear();
+        }
+      }
+    }
+  }
+  flow_check(frames == 2400 && updates > 3600, "grid update test ran");
+  flow_check(batch_wholes > 10, "grid update test set has frames that leave the components to the end of the frame");
+  flow_check(bad_clear == 0, "clearance after a local update is the clearance of the grid worked out from nothing");
+  flow_check(bad_nb == 0, "allowed steps after a local update are those of the grid worked out from nothing");
+  flow_check(bad_comp == 0, "components after a local update are those of the grid worked out from nothing");
+  flow_check(split_or_merge > 20, "grid update test set has changes that split or join components");
+  flow_check(wholes > 0 && wholes < told_frames / 2, "most grid updates stay local");
+  flow_check(bad_field == 0, "a field brought up to date is the field computed afresh");
+  flow_check(bad_kept == 0, "a field whose update was given up is left as it was");
+  flow_check(repaired > 2000 && gave_up > 50, "field update test set has both updates and given-up ones");
 }
 
 static void flow_steer_tests() {
@@ -900,6 +1165,7 @@ int run_flow_tests() {
   g_flow_fails = 0;
   flow_grid_tests();
   flow_field_tests();
+  flow_update_tests();
   flow_steer_tests();
   flow_detour_tests();
   flow_plug_tests();
