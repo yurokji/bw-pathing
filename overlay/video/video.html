@@ -1,0 +1,7 @@
+<!DOCTYPE html><html lang="ko"><head><meta charset="utf-8"><title>드라군은 왜 끼는가</title><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Do+Hyeon&family=IBM+Plex+Sans+KR:wght@400;600;700&display=swap"><style>body{margin:0;background:#000}canvas{display:block}</style></head><body><canvas id="v" width="1920" height="1080"></canvas>
+<script>
+// (scenes.js uses DX, DY; the cost field is the one of the explainer page)
+const field=(g,goal)=>{const{W,H,st,cl}=g,F=new Int32Array(W*H).fill(1e9),B=[[goal]];F[goal]=0;
+  for(let d=0;d<B.length;d++){const b=B[d];if(!b)continue;for(const c of b){if(F[c]!==d)continue;const x=c%W,y=c/W|0;for(let k=0;k<8;k++){const X=x+DX[k],Y=y+DY[k];if(X<0||Y<0||X>=W||Y>=H)continue;const n=Y*W+X;if(!st[n]||(k>3&&(!st[y*W+X]||!st[Y*W+x])))continue;const v=d+(k>3?14:10)+([0,6,3,1][cl[n]]||0);if(v<F[n]){F[n]=v;(B[v]||(B[v]=[])).push(n)}}}}
+  return F};
+</script><script src="scenes.js"></script></body></html>

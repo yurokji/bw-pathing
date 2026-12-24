@@ -57,6 +57,26 @@ if(NOT MSVC)
   target_compile_options(flowbench PRIVATE -O2)
 endif()
 
+# flowbench that also writes the game's own pictures of a run (FLOWSHOT=<dir>),
+# for overlay/video. Not part of the normal build: ninja flowshot
+if (TARGET openbw_ui)
+  add_executable(flowshot EXCLUDE_FROM_ALL bench/flowbench.cpp play_commands.cpp)
+  set_target_properties(flowshot PROPERTIES CXX_STANDARD 17)
+  target_include_directories(flowshot PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}
+    ${CMAKE_CURRENT_SOURCE_DIR}/../openbw
+    ${CMAKE_CURRENT_SOURCE_DIR}/../openbw/ui
+  )
+  target_compile_definitions(flowshot PRIVATE BW_PATHING_PLAY_UI FLOWSHOT)
+  target_link_libraries(flowshot openbw_ui)
+  if (WIN32)
+    target_link_libraries(flowshot ws2_32 mswsock gdi32)
+  endif()
+  if(NOT MSVC)
+    target_compile_options(flowshot PRIVATE -O2)
+  endif()
+endif()
+
 if (TARGET BWAPILIB)
   set(CMAKE_SHARED_LIBRARY_PREFIX "")
   add_library(PathOverlay SHARED

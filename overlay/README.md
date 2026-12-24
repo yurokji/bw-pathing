@@ -156,3 +156,7 @@ Flow 유닛을 선택하면 그 유닛 크기가 설 수 있는 바닥의 테두
 5. 키 **O**: 이전 경로 회색 점선 비교와 미니맵 옆 범례를 같이 켠다/끈다. 기본 ON.
 
 팔레트: Follow 초록, Wait 보라, Slide 청록, Repath 주황, Stop 빨강, FixCollision 노랑.
+
+## 영상
+
+`overlay/video/README.md`에 설명 영상의 대본과 만드는 방법이 있습니다. `flowshot`은 `flowbench`에 게임 그림을 꺼내는 기능을 더한 빌드 대상이며, 보통 빌드에는 들어가지 않습니다.

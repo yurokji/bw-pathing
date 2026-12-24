@@ -9,6 +9,14 @@
 
 #include "bwgame.h"
 #include "actions.h"
+#ifdef FLOWSHOT
+#include "ui.h"
+#undef near
+#undef far
+#undef small
+#undef min
+#undef max
+#endif
 
 #include <array>
 #include <chrono>
@@ -29,7 +37,21 @@ extern "C" __declspec(dllimport) int __stdcall QueryThreadCycleTime(void*, unsig
 
 using namespace bwgame;
 
+#ifdef FLOWSHOT
+namespace bwgame {
+namespace ui {
+void log_str(a_string str) { std::fprintf(stderr, "%s", str.c_str()); }
+void fatal_error_str(a_string str) { bwgame::error("%s", str); }
+}
+}
+#endif
+
 namespace {
+
+#ifdef FLOWSHOT
+#include "flowshot.inl"
+std::string g_shot_mpq;
+#endif
 
 // Milliseconds of processor time this thread has used. A wall clock also
 // counts the time in which other programs had the processor: with a browser
@@ -1620,6 +1642,15 @@ BenchResult run_one(global_state& global, const std::string& maps_dir, const std
 	const char* log_name = std::getenv("FLOWBENCH_LOG");
 	FILE* log = log_name && *log_name ? std::fopen(log_name, "w") : nullptr;
 	std::vector<std::string> log_way(log ? tr.size() : 0);
+#ifdef FLOWSHOT
+	FlowShot shot;
+	if (const char* d = std::getenv("FLOWSHOT")) {
+		std::vector<unit_t*> us;
+		for (auto& t : tr) us.push_back(t.u);
+		shot.start(bp->st, g_shot_mpq, d, us);
+		shot.frame(0, -1);
+	}
+#endif
 
 	// Rule audit: the units that get no order, and where they stand.
 	const bool rules = std::getenv("FLOWBENCH_RULES") != nullptr && mode >= 0 && mode <= 1;
@@ -2027,6 +2058,9 @@ BenchResult run_one(global_state& global, const std::string& maps_dir, const std
 		if (!work_done) {
 			count_work();
 			work_done = all_arrived && frame >= last_order_frame;
+#ifdef FLOWSHOT
+			if (shot.out) shot.frame(frame, 500);
+#endif
 			if (log) {
 				std::fprintf(log, "F %d %d %lld %lld %d %d %.4f\n", frame, res.clicks, res.finds, res.nodes, res.fields, res.locals, res.ms_total);
 				for (size_t i = 0; mode == 0 && i < tr.size(); ++i) {
@@ -2228,6 +2262,9 @@ BenchResult run_one(global_state& global, const std::string& maps_dir, const std
 	}
 	if (trace) std::fclose(trace);
 	if (log) std::fclose(log);
+#ifdef FLOWSHOT
+	shot.finish();
+#endif
 	if (std::getenv("FLOWBENCH_LEFT")) {
 		// The units that did not arrive: where each is, and what it is doing.
 		for (size_t i = 0; i < tr.size(); ++i) {
@@ -2630,6 +2667,9 @@ int main(int argc, char** argv) {
 	auto global = std::make_unique<global_state>();
 	try {
 		global_init(*global, data_loading::data_files_directory(mpq_dir.c_str()));
+#ifdef FLOWSHOT
+		g_shot_mpq = mpq_dir;
+#endif
 	} catch (const std::exception& e) {
 		std::fprintf(stderr, "global_init failed: %s\n", e.what());
 		return 1;
