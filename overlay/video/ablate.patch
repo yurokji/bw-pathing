@@ -1,0 +1,120 @@
+--- a/openbw/bwgame.h
++++ b/openbw/bwgame.h
+@@ -12021,7 +12021,10 @@
+ 			}
+ 			int wait_limit = 25;
+ 			if (u->pathing_collision_counter >= wait_limit) {
+-				if (lcg_rand(51) < 0x7fff / 2) {
++				const bool heads = lcg_rand(51) < 0x7fff / 2;
++				static const bool ab_c = std::getenv("AB_COIN") != nullptr;
++				if (ab_c) std::fprintf(stderr, "coin %d %d %d %d %d\n", (int)st.current_frame, (int)u->index, (int)heads, u->sprite->position.x, u->sprite->position.y);
++				if (heads) {
+ 					u->movement_state = movement_states::UM_ForceMoveFree;
+ 				} else {
+ 					u->movement_state = movement_states::UM_RepathMovers;
+--- a/overlay/bench/flowbench.cpp
++++ b/overlay/bench/flowbench.cpp
+@@ -2081,6 +2081,13 @@
+ 			}
+ 		}
+ 		// (a dead unit neither holds the others up nor counts as arrived)
++		if (const char* wn = std::getenv("AB_WALK")) if (frame == 0) {
++			FILE* wf = std::fopen(wn, "wb");
++			for (int y = 4; y < 4096; y += 8) for (int x = 4; x < 4096; x += 8) std::fputc(bp->f.is_walkable(xy{x, y}) ? 1 : 0, wf);
++			std::fclose(wf);
++			const unit_type_t* ut = tr[0].u->unit_type;
++			std::fprintf(stderr, "body from %d %d to %d %d\n", ut->dimensions.from.x, ut->dimensions.from.y, ut->dimensions.to.x, ut->dimensions.to.y);
++		}
+ 		if (const char* sn = std::getenv("FLOWBENCH_SNAP")) {
+ 			// "frame,x0,y0,x1,y1[,every,count]": the ground and every unit on
+ 			// it at that frame, one char per 8px. '#' blocked, '.' open,
+--- a/overlay/flow/flow_engine.inl
++++ b/overlay/flow/flow_engine.inl
+@@ -205,6 +205,7 @@
+ 	st.flow_world = flow_world_box();
+ }
+ 
++static int ab_look() { static const int v = ab_int("AB_LOOK", 24); return v; }
+ enum {
+ 	kFlowShare = 10 * 40,        // goals within this walk of each other share one whole-map field
+ 	kFlowDirectCells = 40,       // goal this close (cells, each axis): plan straight to the stopping place
+@@ -218,7 +219,6 @@
+ 	                             //   (two on a 128x128-tile map, one on anything larger)
+ 	kFlowLocalPerFrame = 24,     // searches of the window around a unit in one frame,
+ 	kFlowLocalBusy = 8,          //   and in one that has already built a grid or a field
+-	kFlowLookCells = 24,
+ 	kFlowJamFrames = 16,         // no progress for this long: neighbors plan around the unit
+ 	kFlowStreamGap = 48,         // a field nobody walked for this many frames starts a new stream
+ 	kFlowPushFrames = 12,        // how long a request to clear the way stands
+@@ -1269,7 +1269,7 @@
+ // road still leads into the passage there. They are one when the plain road,
+ // followed for a stretch, is no longer on the other field either.
+ bool flow_one_road(const FlowGrid& g, const FlowField& plain, const FlowField& other, int x, int y) const {
+-	for (int i = 0; i < kFlowLookCells; ++i) {
++	for (int i = 0; i < ab_look(); ++i) {
+ 		int nx = 0, ny = 0;
+ 		if (!flow_descend(g, plain, x, y, &nx, &ny)) break;
+ 		x = nx;
+@@ -2512,7 +2512,8 @@
+ 	// Close to the goal, and a walk to it exists inside the planning window:
+ 	// from here on the unit is planned straight to its stopping place, and
+ 	// needs no field.
+-	if (!u->flow_park && nav.near && now >= u->flow_term_next && flow_local_take()) {
++	static const int ab_s = ab_int("AB_NOSLOT", 0);
++	if (!ab_s && !u->flow_park && nav.near && now >= u->flow_term_next && flow_local_take()) {
+ 		if (flow_goal_in_reach(*c, nav)) u->flow_park = 1;
+ 		else u->flow_term_next = now + 16;
+ 	}
+@@ -2684,7 +2685,7 @@
+ 			need_way = true;
+ 		}
+ 	} else {
+-		const bool stepped = flow_lookahead(g, *nav.field, pos.x, pos.y, nav.ucx, nav.ucy, nav.field_goal.x, nav.field_goal.y, kFlowLookCells, &aim);
++		const bool stepped = flow_lookahead(g, *nav.field, pos.x, pos.y, nav.ucx, nav.ucy, nav.field_goal.x, nav.field_goal.y, ab_look(), &aim);
+ 		// A field of an older grid is wrong around what has been built
+ 		// since, and there its road ends on a cell with no step. Such a
+ 		// field cannot say that the unit has arrived.
+@@ -3027,7 +3028,8 @@
+ 	}
+ 	// Asked to make way, and standing in it: head for the nearest ground
+ 	// clear of it. From there on this is an ordinary walk, to that point.
+-	const bool pushed = flow_is_pushed(u);
++	static const int ab_y = ab_int("AB_NOYIELD", 0);
++	const bool pushed = !ab_y && flow_is_pushed(u);
+ 	bool yielding = false;
+ 	FlowSweep sweep{};
+ 	bool in_sweep = false;
+@@ -3080,7 +3082,8 @@
+ 		flow_wait(u, snap);
+ 		return false;
+ 	}
+-	FlowChoice ch = flow_choose(g, me, nb.data(), nb_n);
++	static const int ab_a = ab_int("AB_NOAVOID", 0);
++	FlowChoice ch = flow_choose(g, me, nb.data(), ab_a ? 0 : nb_n);
+ 	if (ch.side != 0) {
+ 		u->flow_side = ch.side;
+ 		u->flow_side_t = 16;
+--- a/overlay/flow/flow_field.h
++++ b/overlay/flow/flow_field.h
+@@ -86,7 +86,10 @@
+ }
+ 
+ // Extra cost for leaving a cell this close to a wall.
++#include <cstdlib>
++inline int ab_int(const char* n, int d) { const char* e = std::getenv(n); return e ? std::atoi(e) : d; }
+ inline int flow_wall_surcharge(int clear_cells) {
++  static const int no = ab_int("AB_NOTOLL", 0); if (no) return 0;
+   if (clear_cells <= 1) return 6;
+   if (clear_cells == 2) return 3;
+   if (clear_cells == 3) return 1;
+--- a/overlay/flow/flow_steer.h
++++ b/overlay/flow/flow_steer.h
+@@ -46,7 +46,7 @@
+   float pref_hit = 1e9f; // frames until the preferred heading hits something
+ };
+ 
+-enum { kFlowHorizon = 10 };
++static const int kFlowHorizon = ab_int("AB_HOR", 10);
+ 
+ // Frames until my box, moving at (vx,vy) relative to the neighbor, touches
+ // its box. Returns a value above the horizon when it does not.

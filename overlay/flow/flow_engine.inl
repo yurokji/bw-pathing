@@ -3097,7 +3097,11 @@ bool flow_follow(unit_t* u, execute_movement_struct& ems) {
 	else if (ch.wait || ch.score < 0.25f) ask(me.pref_x, me.pref_y, aim_dist);
 
 	if (dbg && std::getenv("FLOW_DBG_NB")) {
+		std::fprintf(flow_debug().out, "me f=%d x=%.9g y=%.9g box=%g,%g,%g,%g speed=%.9g head=%.9g,%.9g pref=%.9g,%.9g side=%d esc=%d off=%d reach=%.9g\n", now, me.x, me.y, me.box.l, me.box.u, me.box.r, me.box.d, me.speed,
+		             me.head_x, me.head_y, me.pref_x, me.pref_y, me.side, me.escape, me.off_grid, me.reach);
 		for (int k = 0; k < nb_n; ++k) {
+			std::fprintf(flow_debug().out, "  in x=%.9g y=%.9g v=%.9g,%.9g box=%g,%g,%g,%g weight=%.9g\n", nb[(size_t)k].x, nb[(size_t)k].y, nb[(size_t)k].vx, nb[(size_t)k].vy, nb[(size_t)k].box.l, nb[(size_t)k].box.u,
+			             nb[(size_t)k].box.r, nb[(size_t)k].box.d, nb[(size_t)k].weight);
 			const unit_t* n = nb_unit[(size_t)k];
 			std::fprintf(flow_debug().out, "  nb u=%d own=%d kind=%d pos=%d,%d stall=%d v=%d,%d path=%d route=%d idle=%d seen=%d ord=%d\n", (int)n->index, (int)n->owner, (int)nb_kind[(size_t)k],
 			             n->sprite->position.x, n->sprite->position.y, n->flow_stall, n->flow_vx, n->flow_vy, n->path ? 1 : 0, (int)flow_en_route(n), n->flow_idle,

@@ -1,4 +1,4 @@
-# render.py stills [id..] | render.py video [part..]   (after voice.py; with part numbers only those are drawn again)
+# render.py stills [id..] | render.py video [part..]   (after voice.py and sfx.py; with part numbers only those are drawn again)
 import base64, functools, http.server, json, os, subprocess, sys, threading, time
 from concurrent.futures import ProcessPoolExecutor
 H = os.path.dirname(os.path.abspath(__file__)); O = os.path.dirname(H); D = O + '/bench-out/video'; FPS = 30; JOBS = 5
@@ -19,7 +19,6 @@ def stills(ids):
             if ids and l['id'] not in ids: continue
             for k, at in (('', .72),):
                 open(D + '/stills/%s%s.jpg' % (l['id'], k), 'wb').write(base64.b64decode(g.evaluate(SHOT % .85, l['t0'] + (l['t1'] - l['t0']) * at)))
-        g.evaluate('thumb()'); open(D + '/thumbnail.jpg', 'wb').write(base64.b64decode(g.evaluate('document.getElementById("v").toDataURL("image/jpeg",.92).slice(23)')))
         b.close()
 def part(a):
     from playwright.sync_api import sync_playwright
@@ -37,6 +36,6 @@ if __name__ == '__main__':
         with ProcessPoolExecutor(JOBS) as ex: list(ex.map(part, [(i, cut[i], cut[i + 1]) for i in range(m) if len(sys.argv) < 3 or str(i) in sys.argv[2:]]))
         P = [D + '/part%02d.mp4' % i for i in range(m)]
         open(D + '/parts.txt', 'w').write(''.join("file '%s'\n" % os.path.basename(q) for q in P))
-        subprocess.run(['ffmpeg', '-v', 'error', '-y', '-f', 'concat', '-safe', '0', '-i', D + '/parts.txt', '-i', D + '/voice.wav', '-map', '0:v', '-map', '1:a', '-c:v', 'copy', '-af', 'highpass=f=70,loudnorm=I=-15:TP=-1.5:LRA=9,aresample=48000', '-c:a', 'aac', '-b:a', '192k', '-shortest', '-movflags', '+faststart', D + '/dragoon.mp4'], check=True)
+        subprocess.run(['ffmpeg', '-v', 'error', '-y', '-f', 'concat', '-safe', '0', '-i', D + '/parts.txt', '-i', D + '/mix.wav', '-map', '0:v', '-map', '1:a', '-c:v', 'copy', '-c:a', 'aac', '-b:a', '192k', '-shortest', '-movflags', '+faststart', D + '/dragoon.mp4'], check=True)
         for q in P: os.remove(q)
         print('%d frames in %.0f s' % (n, time.time() - t))
