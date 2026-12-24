@@ -3158,9 +3158,8 @@ bool flow_follow(unit_t* u, execute_movement_struct& ems) {
 		return false;
 	}
 	if (dbg) {
-		const bool uc = ems.position != pos && check_unit_movement_unit_collision(u, ems);
-		const bool tc = ems.position != pos && check_unit_movement_terrain_collision(u, ems);
-		std::fprintf(flow_debug().out, " step=%d,%d uc=%d tc=%d", ems.position.x - pos.x, ems.position.y - pos.y, (int)uc, (int)tc);
+		// (not the engine's collision checks: they count the collision on the unit)
+		std::fprintf(flow_debug().out, " step=%d,%d", ems.position.x - pos.x, ems.position.y - pos.y);
 	}
 
 	// The step the engine just computed. Read back from ems, not from
@@ -3235,8 +3234,7 @@ bool flow_follow(unit_t* u, execute_movement_struct& ems) {
 			}
 			if (!on_ground(e2.position)) continue;
 			if (dbg) {
-				std::fprintf(flow_debug().out, " ax(%d,%d u%d t%d)", e2.position.x - pos.x, e2.position.y - pos.y,
-				             (int)(check_unit_movement_unit_collision(u, e2) != nullptr), (int)check_unit_movement_terrain_collision(u, e2));
+				std::fprintf(flow_debug().out, " ax(%d,%d)", e2.position.x - pos.x, e2.position.y - pos.y);
 			}
 			if (!flow_step_blocked(u, e2)) {
 				ems = e2;
