@@ -356,7 +356,7 @@ Flow가 계산한 것(격자, 비용장, 흐름의 순위, 플레이어가 본 �
 
 ### 그 밖의 환경 변수
 
-`FLOWBENCH_STATS=1` 사전계산 횟수와 다른 길 통계, `FLOWBENCH_TARGETS=1` 맵마다 고른 자리, `FLOWBENCH_LEFT=1` 도착하지 못한 유닛의 위치, `FLOWBENCH_RULES_OVERLAP=1` 겹침 한 건마다 한 줄, `FLOWBENCH_RULES_TURN=1` 회전 속도를 넘은 유닛-프레임 한 건마다 한 줄, `FLOWBENCH_SEED_ONLY=k` 시드 k만, `FLOWBENCH_TMAX=n` 한 실행의 한도 프레임 (기본 6000), `FLOWBENCH_SLOW=ms` 이보다 느린 프레임마다 Flow가 그 프레임에 한 일을 한 줄, `FLOWBENCH_RECLICK=all:n|stuck:n` 마지막 명령을 n프레임마다 미도착 유닛 전부에게 / 막힌 유닛에게만 다시 내림 ("결과 / 다시 클릭하는 플레이어").
+`FLOWBENCH_STATS=1` 사전계산 횟수와 다른 길 통계, `FLOWBENCH_TARGETS=1` 맵마다 고른 자리, `FLOWBENCH_LEFT=1` 도착하지 못한 유닛의 위치, `FLOWBENCH_RULES_OVERLAP=1` 겹침 한 건마다 한 줄, `FLOWBENCH_RULES_TURN=1` 회전 속도를 넘은 유닛-프레임 한 건마다 한 줄, `FLOWBENCH_SEED_ONLY=k` 시드 k만, `FLOWBENCH_TMAX=n` 한 실행의 한도 프레임 (기본 6000), `FLOWBENCH_SLOW=ms` 이보다 느린 프레임마다 Flow가 그 프레임에 한 일을 한 줄, `FLOWBENCH_RECLICK=all:n|stuck:n` 마지막 명령을 n프레임마다 미도착 유닛 전부에게 / 막힌 유닛에게만 다시 내림 ("결과 / 다시 클릭하는 플레이어"), `FLOWBENCH_LOG=파일` 재생용 기록: 프레임마다 그때까지의 재명령·탐색·CPU 시간, 다시 명령받은 유닛, Original의 각 유닛이 찾은 길 (한 번에 한 행만 돌릴 때).
 
 CSV의 `clicks`부터 `ms_total`까지는 마지막 유닛이 도착할 때까지의 합이다: 다시 내린 명령 수(12기마다 하나), 원작 길 탐색 횟수와 연 노드 수, Flow의 맵 전체 탐색과 유닛 주변 탐색 횟수, CPU 시간.
 

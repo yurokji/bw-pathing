@@ -1611,6 +1611,16 @@ BenchResult run_one(global_state& global, const std::string& maps_dir, const std
 		trace = std::fopen(fn.c_str(), "w");
 	}
 
+	// FLOWBENCH_LOG=<file>, for replays (one row at a time): what was done up to
+	// each frame until the last unit has arrived ("F": frame, orders given
+	// again, original's searches and nodes, flow's searches over the map and
+	// around a unit, thread ms), who was told again ("C": frame, units) and the
+	// way original found for a unit, whenever it changes ("P": frame, unit,
+	// centers of the regions ahead ; points to walk to).
+	const char* log_name = std::getenv("FLOWBENCH_LOG");
+	FILE* log = log_name && *log_name ? std::fopen(log_name, "w") : nullptr;
+	std::vector<std::string> log_way(log ? tr.size() : 0);
+
 	// Rule audit: the units that get no order, and where they stand.
 	const bool rules = std::getenv("FLOWBENCH_RULES") != nullptr && mode >= 0 && mode <= 1;
 	std::vector<std::pair<unit_t*, xy>> idle_units;
@@ -1677,6 +1687,13 @@ BenchResult run_one(global_state& global, const std::string& maps_dir, const std
 				if (again.units.empty()) continue;
 				bp->issue(again, target_of(o.to), o.kind);
 				res.clicks += ((int)again.units.size() + 11) / 12;
+				if (log) {
+					std::fprintf(log, "C %d", frame);
+					for (size_t i = 0; i < tr.size(); ++i) {
+						if (std::find(again.units.begin(), again.units.end(), tr[i].u) != again.units.end()) std::fprintf(log, " %d", (int)i);
+					}
+					std::fprintf(log, "\n");
+				}
 			}
 		}
 		if (frame == last_order_frame && last_order_frame > 8 && std::getenv("FLOWBENCH_STATS")) {
@@ -2010,6 +2027,24 @@ BenchResult run_one(global_state& global, const std::string& maps_dir, const std
 		if (!work_done) {
 			count_work();
 			work_done = all_arrived && frame >= last_order_frame;
+			if (log) {
+				std::fprintf(log, "F %d %d %lld %lld %d %d %.4f\n", frame, res.clicks, res.finds, res.nodes, res.fields, res.locals, res.ms_total);
+				for (size_t i = 0; mode == 0 && i < tr.size(); ++i) {
+					if (tr[i].dead || !tr[i].u->path) continue;
+					auto& way = *tr[i].u->path;
+					std::string now;
+					for (size_t k = way.current_long_path_index; k < way.long_path.size(); ++k) {
+						if (!way.long_path[k]) continue;
+						const xy at = bp->f.to_xy(way.long_path[k]->center);
+						now += " " + std::to_string(at.x) + "," + std::to_string(at.y);
+					}
+					now += " ;";
+					for (xy at : way.short_path) now += " " + std::to_string(at.x) + "," + std::to_string(at.y);
+					if (now == log_way[i]) continue;
+					std::fprintf(log, "P %d %d%s\n", frame, (int)i, now.c_str());
+					log_way[i] = now;
+				}
+			}
 		}
 		// (a dead unit neither holds the others up nor counts as arrived)
 		if (const char* sn = std::getenv("FLOWBENCH_SNAP")) {
@@ -2192,6 +2227,7 @@ BenchResult run_one(global_state& global, const std::string& maps_dir, const std
 		if (frame >= last_order_frame && all_idle && idle_run >= 72) break;
 	}
 	if (trace) std::fclose(trace);
+	if (log) std::fclose(log);
 	if (std::getenv("FLOWBENCH_LEFT")) {
 		// The units that did not arrive: where each is, and what it is doing.
 		for (size_t i = 0; i < tr.size(); ++i) {
