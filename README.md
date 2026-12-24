@@ -49,7 +49,7 @@ git submodule update --init --recursive
 작업 디렉터리에서:
 
 ```
-cmake -S bwapi -B bwapi/build -DCMAKE_BUILD_TYPE=Release -DOPENBW_DIR=../openbw -DOPENBW_ENABLE_UI=1
+cmake -S bwapi -B bwapi/build -DCMAKE_BUILD_TYPE=Release -DOPENBW_DIR=openbw -DOPENBW_ENABLE_UI=1 -G Ninja -DCMAKE_POLICY_VERSION_MINIMUM=3.5
 cmake --build bwapi/build --config Release
 ```
 

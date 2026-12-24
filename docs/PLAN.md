@@ -28,7 +28,7 @@
 | `_upstream/openbw` | 예전 업스트림 클론 | gitignore. 빌드에 안 씀 |
 | `_upstream/bwapi` | 예전 업스트림 클론 | gitignore. 빌드에 안 씀 |
 
-CMake 방향은 그대로다. `bwapi`가 `openbw`를 `-DOPENBW_DIR=../openbw` 로 가리킨다. `openbw` 안에 `bwapi`를 넣지 않는다.
+CMake 방향은 그대로다. `bwapi`가 `openbw`를 `-DOPENBW_DIR=openbw` 로 가리킨다 (저장소 루트에서 실행할 때의 경로). `openbw` 안에 `bwapi`를 넣지 않는다.
 
 ## 하지 말 것
 
@@ -157,7 +157,7 @@ bwapi-run\
 빌드 (PATH에 `C:\msys64\mingw64\bin` 필요, SDL2 포함):
 
 ```
-cmake -S bwapi -B bwapi/build -DCMAKE_BUILD_TYPE=Release -DOPENBW_DIR="%CD%\openbw" -DOPENBW_ENABLE_UI=1 -G Ninja
+cmake -S bwapi -B bwapi/build -DCMAKE_BUILD_TYPE=Release -DOPENBW_DIR="%CD%\openbw" -DOPENBW_ENABLE_UI=1 -G Ninja -DCMAKE_POLICY_VERSION_MINIMUM=3.5
 cmake --build bwapi/build --config Release
 ```
 
