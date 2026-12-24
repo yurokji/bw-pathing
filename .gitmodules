@@ -1,8 +1,8 @@
 [submodule "openbw"]
 	path = openbw
 	url = https://github.com/yurokji/openbw.git
-	branch = master
+	branch = flow-follow
 [submodule "bwapi"]
 	path = bwapi
 	url = https://github.com/yurokji/bwapi.git
-	branch = develop-openbw
+	branch = flow-follow

@@ -13,13 +13,17 @@ OpenBW + BWAPI 위에서 **브루드워 지상 유닛의 경로추종 두 가지
 
 ```
 bw-pathing/          이 폴더가 유일한 프로젝트 루트
-  openbw/            OpenBW 엔진 포크 (서브모듈, branch master)
-  bwapi/             BWAPI-for-OpenBW 포크 (서브모듈, branch develop-openbw)
-  overlay/           Flow 모드(flow/), 비교 벤치(bench/), 플레이 UI 모듈
+  openbw/            OpenBW 엔진 포크 (서브모듈, branch flow-follow)
+  bwapi/             BWAPI-for-OpenBW 포크 (서브모듈, branch flow-follow)
+  overlay/           Flow 모드(flow/), 비교 벤치(bench/), 플레이 UI 모듈, 설명 페이지(explain/), 영상(video/)
   docs/              계획·알고리즘 설명
   bwapi-run/         실행 전용 (MPQ, 맵, ini). gitignore
   _upstream/         예전 업스트림 클론. 빌드에 안 씀. gitignore
 ```
+
+## 영상
+
+- [하지만 IQ300 드라군이 출동한다면 어떨까?](https://youtu.be/eIP8IPh1hD4) (2026-12-24, 태그 `video-1-dragoon`). 만드는 법은 [overlay/video/README.md](overlay/video/README.md)
 
 ## 문서
 

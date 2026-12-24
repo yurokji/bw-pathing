@@ -1,0 +1,261 @@
+<!DOCTYPE html>
+<html lang="ko"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Flow 길찾기 원리</title>
+<meta name="claude:search" content="Original과 Flow 두 길찾기 방식으로 드라군 96기를 움직인 실제 엔진 기록을 같은 크기의 두 창에서 나란히 재생하는 한국어 비교 페이지. 유닛마다 재명령 횟수, 막힌 유닛, 찾은 길, 발자취를 보여 주고 도착 프레임과 누적 CPU 시간을 그래프와 표로 비교한다. RTS pathfinding comparison replay, flow field explainer.">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Do+Hyeon&family=IBM+Plex+Sans+KR:wght@400;600&display=swap">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#15141c);--ink:light-dark(#1c1a26,#f0eef5);--soft:light-dark(#5a566b,#b3aec4);--line:light-dark(#d5d1df,#3b384a);--wall:light-dark(#3a3548,#5b5570);--open:light-dark(#dcebf0,#26414f);--blue:light-dark(#2450a4,#8bb4ff);--red:light-dark(#d9341e,#ff7059)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.6 "IBM Plex Sans KR","Malgun Gothic",sans-serif;overflow-x:clip;word-break:keep-all;overflow-wrap:break-word}
+h1,h2{font-family:"Do Hyeon","IBM Plex Sans KR",sans-serif;font-weight:400;line-height:1.1;margin:0;text-wrap:balance}
+h1{font-size:clamp(34px,5vw,52px)}h2{font-size:clamp(29px,3.6vw,40px)}h3{font-size:19px;line-height:1.35;margin:0}
+p{margin:0;max-width:62ch}
+.band{padding:clamp(36px,5vw,68px) max(5vw,16px)}.in{max-width:1240px;margin:auto}
+header{background:#1d2f6f;color:#fff}
+header .top{padding:18px max(2vw,14px) 14px}header .top p{margin-top:6px;color:#d6e2ff}
+canvas{display:block;width:100%;aspect-ratio:1.5;background:#2a2238}
+header .top p{max-width:none}header .in{max-width:none}
+@media(min-width:701px){header>*{max-width:max(860px,calc(300vh - 1040px + 4vw));margin-inline:auto}}
+.duel{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;padding:0 max(2vw,14px)}
+.pan{display:grid;grid-template-rows:1fr auto auto}.ph{display:flex;flex-wrap:wrap;align-items:center;align-content:end;gap:6px 14px;padding-bottom:8px}.ph h3{font:400 28px/1.1 "Do Hyeon",sans-serif}#po h3{color:#ffb02e}#pf h3{color:#ff8a70}.ph p{color:#d6e2ff;font-size:15px}
+.cv{position:relative}.cv canvas{cursor:pointer}.done{position:absolute;left:10px;bottom:10px;background:rgba(28,26,38,.9);color:#fff;padding:5px 12px;font:400 21px/1.3 "Do Hyeon",sans-serif;border-radius:3px}
+dl{display:grid;grid-template-columns:.9fr .9fr .9fr 1.1fr 1.1fr;gap:4px 10px;margin:8px 0 0}dt{font-size:13px;color:#bccbf5}dd{margin:0;font:400 clamp(20px,2.1vw,30px)/1.1 "Do Hyeon",sans-serif;font-variant-numeric:tabular-nums;white-space:nowrap}
+.seg{display:flex;flex-wrap:wrap;gap:6px}.seg button{font-size:14px;padding:4px 11px;min-height:36px}
+.opts{display:flex;flex-wrap:wrap;gap:8px 36px;margin-top:10px}.opts>div{display:grid;grid-template-columns:3em minmax(0,1fr);align-items:center}.opts span{font-size:14px;color:#bccbf5}
+#clock{align-self:center;min-width:9.5em;text-align:right;font-variant-numeric:tabular-nums;font-weight:600}
+.ch figure svg{cursor:pointer;margin-top:6px}.ch h3{margin:0!important}.ch b{color:var(--ink)}.ko{color:light-dark(#a86400,#ffb02e)!important}.kf{color:var(--red)!important}
+.tw{overflow-x:auto;margin-top:22px}table{border-collapse:collapse;table-layout:fixed;width:100%;min-width:820px;font-variant-numeric:tabular-nums}th,td{padding:9px 14px;text-align:right;border-bottom:1px solid var(--line);vertical-align:top}tbody th,thead th:first-child{text-align:left;font-weight:600}thead th{font-weight:600;line-height:1.35}td:last-child,thead th:last-child{background:light-dark(#fff,#24303f);font-weight:600}td small{display:block;color:var(--soft);font-weight:400;font-size:14px}
+.fine,.fine li{font-size:15px;color:var(--soft);max-width:90ch}ul.fine{margin-top:18px}p.fine{margin-top:10px}.sub{margin-top:44px;font-size:23px}
+input[type=range]{flex:1 1 160px;height:44px;margin:0;accent-color:#f7ea86}
+.ctl{padding:14px max(2vw,14px) 22px}
+.ctl .row{display:flex;flex-wrap:wrap;gap:8px}
+button{font:600 16px/1.2 inherit;font-family:inherit;min-height:44px;padding:8px 16px;border:1.5px solid #8ea6e6;border-radius:6px;background:transparent;color:#fff;cursor:pointer}
+button[aria-pressed=true]{background:#f7ea86;border-color:#f7ea86;color:#1c1a26}
+button:focus-visible{outline:3px solid #fff;outline-offset:2px}
+#say{font-size:17px;max-width:none;min-height:3.2em;margin-bottom:10px}#say b{color:#f7ea86;font-weight:600}
+.note{font-size:14px;color:#bccbf5;margin-top:12px;max-width:none}
+.g3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:36px 32px;margin-top:30px}
+.g2{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);gap:32px 48px;align-items:center;margin-top:28px}
+figure{margin:0}figure svg{display:block;width:100%;height:auto}
+.g3 h3{margin:14px 0 6px}.g3 p,.g2 p,li{color:var(--soft)}
+svg text{font:14px "IBM Plex Sans KR","Malgun Gothic",sans-serif;fill:currentColor}
+ol,ul{margin:0;padding-left:1.2em}li{margin-top:10px;max-width:60ch}li b,p b{color:var(--ink);font-weight:600}
+.lead{margin-top:12px;color:var(--soft)}
+.end{background:#1d2f6f;color:#fff}.end p,.end li{color:#d6e2ff}.end .lead{color:#d6e2ff}.end b,.end li b{color:#fff}
+.bars{margin-top:26px;display:grid;gap:12px}
+.bar{display:grid;grid-template-columns:9.5em minmax(0,1fr);gap:14px;align-items:center}
+.bar div{background:#40559f;height:40px;border-radius:3px}.bar i{display:flex;align-items:center;justify-content:flex-end;height:100%;padding-right:10px;background:#f7ea86;color:#1c1a26;font:400 23px "Do Hyeon",sans-serif;border-radius:3px}
+.two{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:32px 48px;margin-top:36px}
+@media(max-width:700px){.duel{grid-template-columns:minmax(0,1fr);gap:20px}#clock{min-width:0}}@media(max-width:1000px){.ch.g3{gap:28px 20px}}@media(max-width:860px){.g3{grid-template-columns:minmax(0,1fr)}.g3 figure{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);grid-template-rows:auto 1fr;column-gap:24px}.g3 svg{grid-row:1/3}.g3 h3{margin-top:0}.g2,.two{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:520px){.g3 figure{display:block}.g3 h3{margin-top:14px}.bar{grid-template-columns:minmax(0,1fr);gap:2px}.opts>div{grid-template-columns:minmax(0,1fr);gap:4px}dt{font-size:12px}button{padding:8px 12px}}
+</style></head><body>
+<header>
+<div class="top"><div class="in"><h1>같은 명령, 두 가지 길찾기</h1>
+<p>로스트템플에서 드라군 96기를 왼쪽 아래에서 오른쪽 위로 보낸 실제 엔진 기록이다. 두 창은 같은 시각, 같은 곳을 비춘다.</p></div></div>
+<div class="duel"><div class="pan" id="po"><div class="ph"><h3>Original</h3><div class="seg" id="var" role="group" aria-label="Original에 다시 명령하는 방식"><button data-k="one">한 번만 명령</button><button data-k="stuck">막힌 유닛 1초마다 재명령</button><button data-k="all">전원 2초마다 재명령</button></div></div>
+<div class="cv"><canvas id="c_o" role="img" aria-label="Original로 움직이는 드라군 96기"></canvas><p class="done" id="do" hidden></p></div>
+<dl><div><dt>도착</dt><dd id="no">0</dd></div><div><dt>지금 막힘</dt><dd id="so">0</dd></div><div><dt>재명령</dt><dd id="ro">0</dd></div><div><dt>길 탐색</dt><dd id="qo">0</dd></div><div><dt>누적 계산</dt><dd id="mo">0</dd></div></dl></div><div class="pan" id="pf"><div class="ph"><h3>Flow</h3><p>처음 한 번만 명령</p></div>
+<div class="cv"><canvas id="c_f" role="img" aria-label="Flow로 움직이는 드라군 96기"></canvas><p class="done" id="df" hidden></p></div>
+<dl><div><dt>도착</dt><dd id="nf">0</dd></div><div><dt>지금 막힘</dt><dd id="sf">0</dd></div><div><dt>재명령</dt><dd id="rf">0</dd></div><div><dt>길 탐색</dt><dd id="qf">0</dd></div><div><dt>누적 계산</dt><dd id="mf">0</dd></div></dl></div></div>
+<div class="ctl"><p id="say" aria-live="polite">기록을 불러오는 중이다.</p>
+<div class="row"><button id="play">멈춤</button><input id="bar" type="range" min="0" max="100" step="0.01" value="0" aria-label="재생 위치"><b id="clock">명령 전</b><button id="spd">4배속</button></div>
+<div class="opts"><div><span>단계</span><div class="seg" id="chap"></div></div>
+<div><span>보기</span><div class="seg" id="mode"><button data-k="unit">유닛</button><button data-k="way">찾은 길</button><button data-k="trail">발자취</button><button data-k="heat">막힌 곳</button></div></div>
+<div><span>화면</span><div class="seg" id="cam"><button data-k="auto">자동</button><button data-k="all">전체 맵</button><button data-k="exit">좁은 출구</button><button data-k="goal">목적지</button><button data-k="pick">유닛 하나</button></div></div></div>
+<p class="note" id="legend"></p></div>
+</header>
+<section class="band"><div class="in"><h2>시간에 따라 벌어지는 차이</h2><p class="lead">세로선이 위 영상의 지금 시각이다. 그래프를 누르면 그 시각으로 간다.</p>
+<div class="g3 ch"><figure><h3>도착한 유닛</h3><p id="k0"></p><svg id="g0" viewBox="0 0 400 230" role="img" aria-label="시간에 따른 도착 유닛 수"></svg></figure><figure><h3>막힌 유닛</h3><p id="k1"></p><svg id="g1" viewBox="0 0 400 230" role="img" aria-label="시간에 따른 막힌 유닛 수"></svg></figure><figure><h3>누적 계산 시간</h3><p id="k2"></p><svg id="g2" viewBox="0 0 400 230" role="img" aria-label="시간에 따른 누적 CPU 시간"></svg></figure></div></div></section>
+<section class="band" style="background:light-dark(#eaf3f5,#1b2430)"><div class="in"><h2>숫자로 비교한다</h2><p class="lead">위 영상과 같은 네 기록을 마지막 유닛이 도착할 때까지 더한 값이다. Original은 다시 찾은 길까지 모두 넣었다. Flow는 1,207~1,727프레임 먼저 끝나고, 그 대신 CPU를 2.3~2.6배 쓴다.</p>
+<div class="tw" tabindex="0" role="region" aria-label="네 기록의 비교표"><table id="tab"></table></div>
+<ul class="fine"><li>CPU 시간은 이동만이 아니라 게임 한 프레임을 진행하는 계산 전체다. 화면 그리기는 뺐다. i5-9400F에서 네 번 재어 프레임마다 가운데 값을 더했다. 사이클은 2.9GHz로 바꾼 값이다.</li><li>길 탐색은 두 방식에서 한 번의 크기가 다르다. 계산량은 횟수가 아니라 CPU 시간으로 비교해야 한다.</li><li>막힘은 최근 24프레임(1초) 동안 갈 수 있는 거리의 4분의 1도 나아가지 못한 상태다.</li></ul>
+<h3 class="sub">여러 맵에서도 같은가</h3><p class="lead">위 기록은 맵 하나를 한 번 돌린 것이다. 아래는 같은 96기를 맵과 시작 배치를 바꿔 88번 돌린 결과다.</p>
+<div class="tw" tabindex="0" role="region" aria-label="88번의 평균"><table><thead><tr><th></th><th>Original<br>한 번만 명령</th><th>Original<br>막힌 유닛 1초마다</th><th>Original<br>전원 2초마다</th><th>Flow<br>한 번만 명령</th></tr></thead><tbody><tr><th>전원 도착</th><td>64 / 88번</td><td>87 / 88번</td><td>88 / 88번</td><td>88 / 88번</td></tr><tr><th>마지막 유닛 도착</th><td>3,415프레임</td><td>2,580프레임</td><td>2,558프레임</td><td>1,711프레임</td></tr><tr><th>Flow와의 차이</th><td>+1,704프레임</td><td>+869프레임</td><td>+847프레임</td><td>기준</td></tr><tr><th>다시 내린 명령</th><td>0개</td><td>351개</td><td>375개</td><td>0개</td></tr><tr><th>길 탐색 합계</th><td>8,134번</td><td>6,896번</td><td>7,336번</td><td>5,451번<small>맵 전체 7번, 유닛 주변 5,170번, 원작 방식 274번</small></td></tr><tr><th>CPU 시간 합계</th><td>756ms</td><td>579ms</td><td>598ms</td><td>1,669ms</td></tr></tbody></table></div>
+<p class="fine">모두 88번의 평균이다. 전원 도착하지 못한 기록은 한도인 6,000프레임으로 넣었다. 명령 한 개는 유닛 12기까지다.</p></div></section>
+
+<section class="band"><div class="in"><h2>명령을 받으면 지도를 준비한다</h2>
+<p class="lead">무거운 계산은 대부분 여기서 한다. 한 프레임에 하는 양에 상한이 있어서, 지도가 준비될 때까지 유닛은 잠깐 서 있는다.</p>
+<div class="g3">
+<figure><svg id="f1" viewBox="0 0 360 230" role="img" aria-label="벽에 가까운 칸은 유닛이 설 수 없는 칸이다"></svg><h3>설 수 있는 칸을 표시한다</h3><p>맵을 8px 칸으로 나누고, 유닛의 몸이 벽에 걸리지 않는 칸만 남긴다. 그 크기의 유닛이 처음 명령받을 때 만들고 계속 쓴다. 건물이 바뀌면 그 주변만 고치며, 플레이어가 본 건물만 넣는다.</p></figure>
+<figure><svg id="f2" viewBox="0 0 360 230" role="img" aria-label="칸마다 목적지까지 남은 비용이 적혀 있고 화살표가 줄어드는 쪽을 가리킨다"></svg><h3>남은 거리를 모든 칸에 적는다</h3><p>목적지에서 바깥으로 퍼지며 계산한다. 직선 한 칸은 10, 대각선은 14이고 벽 옆은 더 비싸서 통로 가운데로 걷게 된다. 부대 전체가 이 한 장을 쓴다. 밀려난 유닛도 선 자리의 숫자를 읽으면 된다.</p></figure>
+<figure><svg viewBox="0 0 360 230" role="img" aria-label="짧은 통로에서 다른 부대가 마주 오면 아래쪽 길로 돌아간다">
+<defs><marker id="a" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="context-stroke"/></marker></defs>
+<rect width="360" height="230" fill="var(--open)"/><path d="M110 0H250V62H110zM110 104H250V172H110z" fill="var(--wall)"/>
+<path d="M330 83H196" stroke="var(--blue)" stroke-width="5" fill="none" marker-end="url(#a)"/><text x="262" y="70">다른 부대</text>
+<path d="M30 83H150" stroke="var(--red)" stroke-width="3" stroke-dasharray="6 6" fill="none"/><path d="M168 73l20 20m0-20l-20 20" stroke="var(--red)" stroke-width="4"/>
+<path d="M50 96C50 200 70 201 120 201H296C324 201 330 170 330 128" stroke="var(--red)" stroke-width="5" fill="none" marker-end="url(#a)"/><text x="128" y="193">다른 길</text><text x="16" y="70">내 부대</text></svg>
+<h3>마주 올 부대가 있으면 다른 길을 만든다</h3><p>좁은 통로에서 내 다른 부대와 정면으로 만날 것 같으면, 그 통로를 막은 지도를 한 장 더 계산한다. 너무 멀지 않으면 그 길로 간다. 다른 플레이어의 부대는 화면에 보일 때만 피한다.</p></figure>
+</div></div></section>
+
+<section class="band" style="background:light-dark(#eaf3f5,#1b2430)"><div class="in"><h2>매 프레임 한 걸음을 고른다</h2>
+<div class="g2"><figure><svg viewBox="0 0 560 380" role="img" aria-label="유닛이 조준점을 향해 아홉 방향을 펼치고, 다가오는 이웃과 부딪히지 않는 방향을 고른다">
+<path d="M0 0H560V40C430 62 330 20 210 44C120 60 60 40 0 54z" fill="var(--wall)"/>
+<g id="rays"></g>
+<path d="M150 250L500 118" stroke="var(--blue)" stroke-width="2" stroke-dasharray="7 7"/>
+<circle cx="500" cy="118" r="10" fill="none" stroke="var(--blue)" stroke-width="4"/><circle cx="500" cy="118" r="3" fill="var(--blue)"/><text x="500" y="92" text-anchor="middle" style="font-size:17px">조준점</text>
+<g fill="none" stroke="var(--soft)" stroke-width="2" stroke-dasharray="4 4"><rect x="236" y="176" width="40" height="40"/></g>
+<rect x="296" y="116" width="40" height="40" fill="var(--soft)"/><path d="M294 158L272 180" stroke="var(--soft)" stroke-width="3" marker-end="url(#a)"/>
+<text x="346" y="136" style="font-size:16px">다가오는 유닛</text><text x="288" y="232" style="font-size:16px">10프레임 안의 위치</text>
+<rect x="130" y="230" width="40" height="40" fill="var(--red)"/><text x="118" y="256" text-anchor="end" style="font-size:17px">이 유닛</text>
+<text x="352" y="296" style="font-size:17px;fill:var(--red)">고른 방향</text></svg></figure>
+<div><p><b>조준점.</b> 숫자가 줄어드는 쪽으로 24칸까지 따라가 보고, 그중 직선으로 갈 수 있는 가장 먼 칸을 겨냥한다.</p>
+<p style="margin-top:14px"><b>방향 점수.</b> 조준점 주변의 9개 방향에 세 가지를 묻는다.</p>
+<ul><li>목적지 쪽으로 얼마나 나아가는가</li><li>앞으로 10프레임 안에 다른 유닛과 부딪히는가</li><li>몸을 얼마나 돌려야 하는가</li></ul>
+<p style="margin-top:14px"><b>한 걸음.</b> 회전, 속도, 충돌 검사는 원작 엔진이 그대로 한다. Flow는 어느 쪽으로 걸을지만 정한다. 유닛을 겹치게 하거나 밀어내지 않는다.</p></div></div></div></section>
+
+<section class="band"><div class="in"><h2>막히면 누가 막았는지에 따라 다르게 푼다</h2><div class="g3">
+<figure><svg viewBox="0 0 360 210" role="img" aria-label="뒤의 유닛이 앞의 띠를 요청하면 앞 유닛이 옆으로 비킨다"><rect width="360" height="210" fill="var(--open)"/>
+<rect x="84" y="78" width="180" height="54" fill="var(--red)" opacity=".2"/><rect x="50" y="85" width="40" height="40" fill="var(--red)"/><path d="M98 105H252" stroke="var(--red)" stroke-width="4" marker-end="url(#a)"/>
+<rect x="180" y="85" width="40" height="40" fill="none" stroke="var(--blue)" stroke-width="2" stroke-dasharray="4 4"/><rect x="180" y="146" width="40" height="40" fill="var(--blue)"/><path d="M200 112V142" stroke="var(--blue)" stroke-width="4" marker-end="url(#a)"/>
+<text x="70" y="66">먼저 가는 유닛</text><text x="230" y="171">비켜 준다</text></svg><h3>걷고 있는 내 유닛</h3><p>순서가 앞선 유닛이 앞길 64px를 비워 달라고 한다. 뒤 순서의 유닛은 옆으로 비키고, 필요하면 그다음 유닛에게 다시 요청한다. 같은 쪽으로 가는 유닛에게는 요청하지 않는다.</p></figure>
+<figure><svg viewBox="0 0 360 210" role="img" aria-label="서 있는 유닛들을 피해 돌아간다"><rect width="360" height="210" fill="var(--open)"/><g fill="var(--wall)"><rect x="164" y="22" width="38" height="38"/><rect x="164" y="64" width="38" height="38"/><rect x="164" y="106" width="38" height="38"/></g><text x="212" y="46">서 있는 유닛</text>
+<rect x="36" y="72" width="40" height="40" fill="var(--red)"/><path d="M84 92C124 92 122 178 170 178C250 178 220 96 316 96" fill="none" stroke="var(--red)" stroke-width="4" marker-end="url(#a)"/></svg><h3>서 있는 유닛</h3><p>주변 384px 안에서 돌아갈 길을 찾는다. 없으면 그 유닛들이 막은 칸을 뺀 거리 지도를 맵 전체로 다시 만든다. 내 유닛이나 동맹이 막았으면 돌아가는 데 더 드는 시간만큼 먼저 기다려 본다.</p></figure>
+<figure><svg viewBox="0 0 360 210" role="img" aria-label="통로 안에 있는 유닛이 먼저 나오고 넓은 곳의 유닛이 기다린다"><rect width="360" height="210" fill="var(--open)"/><path d="M170 0H360V74H170zM170 136H360V210H170z" fill="var(--wall)"/>
+<rect x="240" y="85" width="40" height="40" fill="var(--blue)"/><path d="M234 105H140" stroke="var(--blue)" stroke-width="4" marker-end="url(#a)"/><rect x="70" y="146" width="40" height="40" fill="var(--red)"/><rect x="70" y="85" width="40" height="40" fill="none" stroke="var(--red)" stroke-width="2" stroke-dasharray="4 4"/>
+<text x="16" y="64">넓은 쪽이 비킨다</text><text x="290" y="110">먼저</text></svg><h3>다른 플레이어의 유닛</h3><p>남의 유닛에게는 요청할 수 없고 그 명령도 읽지 않는다. 더 좁은 곳에 있는 쪽이 먼저 가고, 비슷하면 플레이어 번호가 낮은 쪽이 먼저 간다. 75프레임 넘게 서 있는 중립 동물에게는 비켜 준다.</p></figure>
+</div></div></section>
+
+<section class="band" style="background:light-dark(#fbf4bd,#2c2a1c)"><div class="in"><h2>도착하면 유닛마다 다른 자리에 선다</h2><div class="g2">
+<ol style="--soft:var(--ink)"><li><b>지도를 떠난다.</b> 목적지가 약 320px 안에 들어오고 거의 곧게 갈 수 있을 때다.</li><li><b>자리를 하나 잡는다.</b> 클릭한 점에서 걸어서 가장 가까운 빈자리다. 뒤에 올 유닛의 길목은 피한다.</li><li><b>더 가까우면 바꾼다.</b> 서로의 자리가 더 가까운 두 유닛은 자리를 교환한다.</li><li><b>멈춘다.</b> 멈추면 뒤 유닛의 길이 끊길 때는 잠시 미루고 비켜 준다. 오래 가까워지지 못하면 선 자리에서 이동을 끝낸다.</li></ol>
+<figure><svg id="f3" viewBox="0 0 480 300" role="img" aria-label="클릭한 점 주위로 유닛마다 자리가 하나씩 정해져 있다"></svg></figure></div></div></section>
+
+<section class="band end"><div class="in"><h2>부대가 클수록 차이가 벌어진다</h2>
+<p class="lead">마지막 유닛이 도착할 때까지 걸린 시간. 전체 막대가 Original이고 노란 막대가 Flow다. 여러 맵에서 두 방식 모두 전원 도착한 경우만 비교했다.</p>
+<div class="bars" id="bars"></div>
+<div class="two"><div><h3>왜 벌어지는가</h3><ul><li><b>Original</b>은 유닛마다 길을 따로 찾아 같은 길목으로 몰린다. 부딪힌 뒤에 기다리거나 다시 찾는다.</li><li><b>Flow</b>는 부딪히기 전에 방향을 바꾸고, 도착할 때 자리를 나눈다.</li></ul></div>
+<div><h3>함께 알아 둘 것</h3><ul><li>한 프레임의 계산량은 평균 Original의 <b>4~7배</b>다. 이동이 일찍 끝나므로 이동 한 번의 합계로는 3~4배다. 가장 느린 프레임도 30.9ms로, 가장 빠른 게임 속도의 한 프레임 42ms 안이다(i5-9400F).</li><li>비교한 3,999번 중 <b>32번</b>은 Flow가 같거나 늦었다. 22번은 몇 걸음만 움직이는 시험이다.</li><li>지상 전투 유닛이 지점으로 갈 때만 쓴다. 일꾼과 유닛을 쫓는 이동은 Original 그대로다.</li></ul></div></div></div></section>
+
+<script>
+{
+const $=i=>document.getElementById(i),DX=[1,-1,0,0,1,1,-1,-1],DY=[0,0,1,-1,1,-1,1,-1];
+// ---- grid and cost field: straight 10, diagonal 14, +6/+3/+1 beside walls
+const grid=(W,H,wall,fit)=>{const st=new Uint8Array(W*H),cl=new Uint8Array(W*H).fill(9);
+  for(let y=0;y<H;y++)for(let x=0;x<W;x++){let ok=1;for(let j=-fit;j<=fit;j++)for(let i=-fit;i<=fit;i++)if(wall(x+i,y+j))ok=0;st[y*W+x]=ok}
+  const q=[];for(let i=0;i<W*H;i++)if(!st[i]){cl[i]=0;q.push(i)}
+  for(let h=0;h<q.length;h++){const c=q[h],x=c%W,y=c/W|0;for(let k=0;k<8;k++){const X=x+DX[k],Y=y+DY[k];if(X<0||Y<0||X>=W||Y>=H)continue;const n=Y*W+X;if(cl[n]>cl[c]+1){cl[n]=cl[c]+1;q.push(n)}}}
+  return{W,H,st,cl}};
+const field=(g,goal)=>{const{W,H,st,cl}=g,F=new Int32Array(W*H).fill(1e9),B=[[goal]];F[goal]=0;
+  for(let d=0;d<B.length;d++){const b=B[d];if(!b)continue;for(const c of b){if(F[c]!==d)continue;const x=c%W,y=c/W|0;for(let k=0;k<8;k++){const X=x+DX[k],Y=y+DY[k];if(X<0||Y<0||X>=W||Y>=H)continue;const n=Y*W+X;if(!st[n]||(k>3&&(!st[y*W+X]||!st[Y*W+x])))continue;const v=d+(k>3?14:10)+([0,6,3,1][cl[n]]||0);if(v<F[n]){F[n]=v;(B[v]||(B[v]=[])).push(n)}}}}
+  return F};
+// ---- colours of the distance
+const S=[[247,234,134],[126,208,176],[52,146,186],[38,84,166],[31,47,111]];
+const col=f=>{f=Math.min(.999,Math.floor(f*26)/25)*4;const i=f|0,k=f-i;return S[i].map((v,j)=>v+(S[Math.min(4,i+1)][j]-v)*k)};
+const D=Math.PI/8;
+// ---- the recordings: positions from the engine every 8 frames
+const N=96,Q=512,MS=4096,TOP=620,ASP=1.5,P1=2.4,P2=6,P3=11,FPS=96,CO='#ffb02e',CF='#ff4a2b',STK='#ff3fd0';
+const bytes=s=>Uint8Array.from(atob(s),c=>c.charCodeAt(0)),fmt=n=>Math.round(n).toLocaleString('ko-KR'),sec=f=>(f*.042).toFixed(0);
+const load=t=>{const v=new DataView(bytes(t.d).buffer),x=[],y=[],n=t.n;let p=0;
+  for(let i=0;i<N;i++){const X=new Int16Array(n),Y=new Int16Array(n);X[0]=v.getInt16(p,true);Y[0]=v.getInt16(p+2,true);p+=4;for(let k=1;k<n;k++){X[k]=X[k-1]+v.getInt8(p++);Y[k]=Y[k-1]+v.getInt8(p++)}x.push(X);y.push(Y)}
+  // stuck: in the last 24 frames not a quarter of what it could have walked
+  const stk=[],ns=new Uint8Array(n),na=new Uint8Array(n);for(let i=0;i<N;i++){const S=new Uint8Array(n);for(let k=4;k<n&&k*8<=t.arr[i];k++)if(Math.hypot(x[i][k]-x[i][k-3],y[i][k]-y[i][k-3])<30){S[k]=1;ns[k]++}stk.push(S);for(let k=0;k<n;k++)if(t.arr[i]<=k*8)na[k]++}
+  // orders given again: per unit the frames, and the rounds
+  const ag=Array.from({length:N},()=>[]),rounds=[];for(const c of t.again){if(rounds.at(-1)!==c[0])rounds.push(c[0]);for(let j=1;j<c.length;j++)ag[c[j]].push(c[0])}
+  const ways=Array.from({length:N},()=>[]);if(t.way){const w=new DataView(bytes(t.way).buffer);for(let q=0;q<w.byteLength;){const f=w.getInt16(q,true),u=w.getInt16(q+2,true),m=w.getInt16(q+4,true),a=[];q+=6;for(let j=0;j<m;j++,q+=4)a.push(w.getInt16(q,true),w.getInt16(q+2,true));ways[u].push([f,a])}}
+  return{...t,x,y,stk,ns,na,ag,rounds,ways,last:t.stat.last,H:new Float32Array(4096),hk:0}};
+const upto=(a,f,g=e=>e)=>{let l=0,r=a.length;while(l<r){const m=l+r>>1;g(a[m])<=f?l=m+1:r=m}return l};
+const start=(J,O)=>{
+  const fl=load(J.flow),goal=J.goal,ST=J.stats,aims=new DataView(bytes(J.flow.aims).buffer),AN=J.flow.aimn,cache={stuck:load(O)};let og=cache.stuck,vr='stuck',END;
+  const bits=bytes(J.grid),st=new Uint8Array(Q*Q),cl=new Uint8Array(Q*Q).fill(9);for(let i=0;i<Q*Q;i++)st[i]=bits[i>>3]>>(i&7)&1;
+  {let q=[];for(let i=0;i<Q*Q;i++)if(!st[i]){cl[i]=0;q.push(i)}for(let h=0;h<q.length;h++){const c=q[h];if(cl[c]>3)continue;const x=c%Q,y=c/Q|0;for(let k=0;k<8;k++){const X=x+DX[k],Y=y+DY[k];if(X<0||Y<0||X>=Q||Y>=Q)continue;const n=Y*Q+X;if(cl[n]>cl[c]+1){cl[n]=cl[c]+1;q.push(n)}}}}
+  const F=field({W:Q,H:Q,st,cl},(goal[1]>>3)*Q+(goal[0]>>3));let Fm=0;for(const v of F)if(v<1e9&&v>Fm)Fm=v;
+  const sheet=(n=Q)=>{const c=document.createElement('canvas');c.width=c.height=n;const g=c.getContext('2d'),m=g.createImageData(n,n);return{c,m,p:new Uint32Array(m.data.buffer),put(){g.putImageData(m,0,0)}}};
+  const rgb=(r,g,b,a=255)=>(a<<24|b<<16|g<<8|r)>>>0,WALL=rgb(42,34,56),DIM=rgb(74,82,112),OPEN=rgb(150,190,204),LUT=[];for(let i=0;i<=256;i++)LUT.push(rgb(...col(i/256).map(Math.round)));
+  const back=sheet(),plain=sheet(),hs=sheet(64);for(let i=0;i<Q*Q;i++)plain.p[i]=st[i]?DIM:WALL;plain.put();
+  let key='';const paint=(scan,wave)=>{const k=scan.toFixed(3)+'/'+wave.toFixed(0);if(k===key)return;key=k;const sx=scan*Q;for(let i=0;i<Q*Q;i++)back.p[i]=!st[i]?(i%Q<sx?WALL:rgb(62,62,88)):i%Q>=sx?DIM:F[i]<=wave?LUT[F[i]/Fm*256|0]:OPEN;back.put()};
+  const at=(t,i,f)=>{const k=Math.max(0,Math.min(t.n-1.001,f/8)),a=k|0,m=k-a;return[t.x[i][a]+(t.x[i][a+1]-t.x[i][a])*m,t.y[i][a]+(t.y[i][a+1]-t.y[i][a])*m]};
+  const face=(t,i,f)=>{for(let k=Math.min(t.n-2,f/8|0),n=0;k>=0&&n<40;k--,n++){const dx=t.x[i][k+1]-t.x[i][k],dy=t.y[i][k+1]-t.y[i][k];if(Math.abs(dx)+Math.abs(dy)>3)return Math.atan2(dy,dx)}return -.8};
+  // ---- where both windows look
+  const ease=k=>k<=0?0:k>=1?1:k*k*(3-2*k),mix=(a,b,k)=>a.map((v,i)=>v+(b[i]-v)*k),ALL=[2048,TOP+MS/ASP/2,MS],EXIT=[640,2330,1330],GOAL=[3560,1060,1250];
+  let v=0,on=true,speed=4,mode='unit',cam='auto',pk=J.flow.pick||79,V={o:ALL,f:ALL},from=null,moved=9,near=null,sc='';
+  const auto=v=>{const f=(v-P3)*FPS;let c=mix([700,2700,1500],ALL,ease((v-P1+.8)/1.2));for(const[t,w]of[[-40,EXIT],[1000,ALL],[1500,GOAL],[2170,EXIT],[Math.max(2500,og.last-700),ALL]])c=mix(c,w,ease((f-t)/110));return c};
+  const look=t=>{if(cam==='auto')return auto(v);if(cam==='all')return ALL;if(cam==='exit')return EXIT;if(cam==='goal')return GOAL;const p=at(t,pk,Math.max(0,(v-P3)*FPS));return[...p,820]};
+  const slotAt=(i,f)=>{let r=null;for(const e of fl.slot[i]){if(e[0]>f)break;r=e[1]<0?null:e}return r};
+  const aimRow=(i,k)=>{if(k<0||k>=AN)return null;const o=(i*AN+k)*6,x=aims.getInt16(o,true);if(x<0)return null;const d=aims.getUint8(o+4),a=(d-1)/254*2*Math.PI;return[x,aims.getInt16(o+2,true),d?Math.cos(a):0,d?Math.sin(a):0,aims.getUint8(o+5)?31:0]};
+  const aimAt=(i,f)=>{const k=f/8|0,a=aimRow(i,k),b=aimRow(i,k+1);if(!a||!b||Math.hypot(a[0]-b[0],a[1]-b[1])>160)return a;const m=f/8-k;return[a[0]+(b[0]-a[0])*m,a[1]+(b[1]-a[1])*m,a[2],a[3],a[4]]};
+  const label=(g,t,X,Y,big)=>{g.font=`600 ${big}px "IBM Plex Sans KR",sans-serif`;const w=g.measureText(t).width;X=Math.max(4,Math.min(g.canvas.width-w-14,X));g.fillStyle='rgba(28,26,38,.88)';g.fillRect(X,Y-big*1.15,w+12,big*1.55);g.fillStyle='#fff';g.fillText(t,X+6,Y)};
+  const flag=(g,X,Y,z)=>{for(const[c,w]of[['#fff',.42],['#1c1a26',.16]]){g.strokeStyle=c;g.lineWidth=z*w;g.lineJoin='round';g.beginPath();g.moveTo(X,Y);g.lineTo(X,Y-z*2.4);g.lineTo(X+z*1.7,Y-z*1.8);g.lineTo(X,Y-z*1.2);g.stroke()}g.fillStyle='#1c1a26';g.fill()};
+  // time lost, added up cell by cell (64px)
+  const heat=(t,f)=>{const k=Math.min(t.n-1,f/8|0);if(k<t.hk){t.H.fill(0);t.hk=0}for(;t.hk<k;t.hk++)for(let i=0;i<N;i++)if(t.stk[i][t.hk+1])t.H[(t.y[i][t.hk+1]>>6)*64+(t.x[i][t.hk+1]>>6)]+=8;for(let i=0;i<4096;i++){const q=Math.min(1,t.H[i]/2600);hs.p[i]=q?q<.5?rgb(255,63+q*200,208-q*300,60+q*350):rgb(255,163+(q-.5)*180,58+(q-.5)*200,235):0}hs.put();return hs.c};
+  const ctx={o:$('c_o').getContext('2d'),f:$('c_f').getContext('2d')};
+  const pane=w=>{const flow=w==='f',t=flow?fl:og,g=ctx[w],W=g.canvas.width,H=g.canvas.height,f=Math.max(0,(v-P3)*FPS),big=Math.max(12,W/46),run=v>=P3,kk=Math.min(t.n-1,f/8|0);
+    let c=look(t);if(from&&moved<1)c=mix(from[w],c,ease(moved));let[cx,cy,cw]=c,ch=cw/ASP;cx=Math.max(cw/2,Math.min(MS-cw/2,cx));cy=Math.max(ch/2+40,Math.min(MS-ch/2-300,cy));V[w]=[cx,cy,cw];const k=W/cw,X=x=>(x-cx+cw/2)*k,Y=y=>(y-cy+ch/2)*k;
+    const color=flow&&(mode==='unit'||mode==='way'||!run);g.imageSmoothingEnabled=false;g.fillStyle='#2a2238';g.fillRect(0,0,W,H);g.drawImage((color?back:plain).c,X(0),Y(0),MS*k,MS*k);
+    if(flow&&v>=P1&&v<P2){const q=(v-P1)/(P2-P1)/.85;if(q<1){g.fillStyle='#f7ea86';g.fillRect(X(q*MS)-2,0,4,H)}}
+    if(!flow&&v>=P1&&!run){ // every unit looks for its own way, one after the other
+      const m=Math.min(N,(v-P1)/(P3-P1-.8)*N);g.lineWidth=Math.max(1,W/700);for(let i=0;i<m;i++){const R=t.route[i],p=at(t,i,0),off=(i%16-7.5)*4*Math.max(1,2.2/(k*4));g.strokeStyle=i+1>=m-1?'#fff':'rgba(255,176,46,.4)';g.beginPath();g.moveTo(X(p[0]),Y(p[1]));for(const q of R)g.lineTo(X(q[0]+off),Y(q[1]+off*.8));g.lineTo(X(goal[0]),Y(goal[1]));g.stroke()}}
+    if(mode==='heat'&&run){g.imageSmoothingEnabled=true;g.drawImage(heat(t,f),X(0),Y(0),MS*k,MS*k)}
+    if(mode==='trail'&&run){g.lineWidth=Math.max(1,3*k);g.lineJoin='round';g.globalAlpha=.42;for(let i=0;i<N;i++){g.strokeStyle=flow?CF:CO;const m=Math.min(kk,Math.ceil(t.arr[i]/8));g.beginPath();g.moveTo(X(t.x[i][0]),Y(t.y[i][0]));for(let j=1;j<=m;j++)g.lineTo(X(t.x[i][j]),Y(t.y[i][j]));g.stroke()}g.globalAlpha=1}
+    const wayOf=i=>{const a=t.ways[i],n=upto(a,f,e=>e[0]);return n&&t.arr[i]>f?a[n-1][1]:null};
+    const line=(i,c,lw)=>{const p=at(t,i,f);g.strokeStyle=c;g.lineWidth=lw;g.beginPath();g.moveTo(X(p[0]),Y(p[1]));if(flow){const a=t.arr[i]>f&&aimAt(i,f);if(a){g.lineTo(X(a[0]),Y(a[1]));g.stroke()}}else{const w=wayOf(i);if(w){let b=0,d=1e9;for(let j=0;j<w.length;j+=2){const e=Math.hypot(w[j]-p[0],w[j+1]-p[1]);if(e<d){d=e;b=j}}for(let j=b;j<w.length;j+=2)g.lineTo(X(w[j]),Y(w[j+1]));g.stroke()}}};
+    if(mode==='way'&&run)for(let i=0;i<N;i++)line(i,flow?'rgba(255,255,255,.75)':'rgba(255,215,140,.8)',Math.max(1,2.4*k));
+    if(flow&&mode==='unit'&&run){g.lineWidth=Math.max(1.5,2.6*k);g.strokeStyle='#1c1a26';for(let i=0;i<N;i++){const e=slotAt(i,f);if(!e)continue;const p=at(t,i,f);if(Math.hypot(p[0]-e[1],p[1]-e[2])>5)g.strokeRect(X(e[1]-16),Y(e[2]-16),32*k,32*k)}}
+    const one=cam==='pick'&&run;
+    if(one&&mode!=='heat'){const p=at(t,pk,f);if(flow){const a=t.arr[pk]>f&&aimAt(pk,f);if(a){const x=X(p[0]),y=Y(p[1]),w=Math.atan2(a[1]-p[1],a[0]-p[0]),K=a[4]>30?6:4;g.strokeStyle='rgba(255,255,255,.85)';g.lineWidth=Math.max(1,2*k);for(let q=-K;q<=K;q++){g.beginPath();g.moveTo(x,y);g.lineTo(x+Math.cos(w+q*D)*62*k,y+Math.sin(w+q*D)*62*k);g.stroke()}line(pk,'#fff',Math.max(1.5,3*k));g.beginPath();g.arc(X(a[0]),Y(a[1]),11*k,0,7);g.stroke();if(a[2]||a[3]){g.strokeStyle='#ff3d1f';g.lineWidth=Math.max(2,7*k);g.beginPath();g.moveTo(x,y);g.lineTo(x+a[2]*78*k,y+a[3]*78*k);g.stroke()}}}else line(pk,'#fff',Math.max(2,4*k))}
+    const nums=[];g.globalAlpha=mode==='trail'||mode==='heat'?.75:1;
+    for(let i=0;i<N;i++){const q=at(t,i,f),x=X(q[0]),y=Y(q[1]),z=18*k,me=one&&i===pk,s=run&&t.stk[i][kk]&&t.arr[i]>f;if(x<-z*3||y<-z*3||x>W+z*3||y>H+z*3)continue;const C=me?'#fff':flow?CF:CO,R=Math.max(2,15*k);
+      if(z<5.5){g.fillStyle=s?STK:'#4d1008';g.fillRect(x-R-1.5,y-R-1.5,2*R+3,2*R+3);g.fillStyle=C;g.fillRect(x-R+.5,y-R+.5,2*R-1,2*R-1)}
+      else{const go=t.x[i][Math.min(t.n-1,kk+1)]!==t.x[i][kk],w=go?Math.sin(f*.5+i)*.12:0;if(s){g.strokeStyle=STK;g.lineWidth=Math.max(2,4*k);g.beginPath();g.arc(x,y,z*1.22,0,7);g.stroke()}g.save();g.translate(x,y);g.rotate(face(t,i,f));g.scale(z,z);g.strokeStyle='#4d1008';g.lineWidth=.3;g.beginPath();for(const[sx,sy]of[[1,1],[1,-1],[-1,1],[-1,-1]]){g.moveTo(.3*sx,.3*sy);g.lineTo((.88+w*sx*sy)*sx,.88*sy)}g.stroke();g.fillStyle=C;g.beginPath();g.ellipse(0,0,.78,.6,0,0,7);g.fill();g.lineWidth=.13;g.stroke();g.fillStyle='#2450a4';g.beginPath();g.arc(.26,0,.24,0,7);g.fill();g.restore()}
+      const n=run?upto(t.ag[i],f):0;if(n){const d=f-t.ag[i][n-1];if(d<20){g.strokeStyle=`rgba(255,255,255,${1-d/20})`;g.lineWidth=Math.max(1.5,3*k);g.beginPath();g.arc(x,y,Math.max(5,z)*(1.2+d/12),0,7);g.stroke()}if(cw<1700&&t.arr[i]>f)nums.push([x,y-z*.95,n])}}
+    g.globalAlpha=1;
+    if(nums.length){const h=Math.max(11,Math.min(26,17*k));g.font=`700 ${h}px "IBM Plex Sans KR",sans-serif`;g.textAlign='center';g.lineJoin='round';for(const[x,y,n]of nums){g.strokeStyle='#1c1a26';g.lineWidth=h*.28;g.strokeText(n,x,y);g.fillStyle=n<4?'#fff26b':n<10?'#ffb45a':'#ff8f80';g.fillText(n,x,y)}g.textAlign='left'}
+    flag(g,X(goal[0]),Y(goal[1]),Math.max(W/52,36*k));
+    if(v<P1)label(g,'드라군 96기',X(300),Y(2470),big);if(v>=P1-.4&&!run)label(g,'목적지',X(goal[0])-big*2,Y(goal[1])+big*1.7,big);
+    if(near&&near[0]===w){const q=at(t,near[1],f);g.strokeStyle='#fff';g.lineWidth=2;g.beginPath();g.arc(X(q[0]),Y(q[1]),Math.max(8,26*k),0,7);g.stroke()}
+    if(!on&&v<END){const r=W/20;g.fillStyle='rgba(28,26,38,.72)';g.beginPath();g.arc(r*1.4,r*1.4,r,0,7);g.fill();g.fillStyle='#fff';g.beginPath();g.moveTo(r*1.1,r*.95);g.lineTo(r*1.9,r*1.4);g.lineTo(r*1.1,r*1.85);g.fill()}
+    // numbers under the window: up to its last arrival
+    const e=Math.min(t.n-1,Math.min(f,t.last)/8|0),fin=run&&f>=t.last,set=(id,x)=>{const n=$(id+w);if(n.textContent!==x)n.textContent=x};
+    set('n',(run?t.arr.filter(q=>q<=f).length:0)+'/96');set('s',(run&&!fin?t.ns[kk]:0)+'기');set('r',(run?upto(t.rounds,f):0)+'번');set('q',fmt(fin?(flow?t.stat.fields+t.stat.locals:t.stat.finds):run?t.work.finds[e]:0)+'번');set('m',fmt(fin?t.stat.ms:run?t.work.ms[e]:0)+'ms');
+    const dn=$('d'+w);let x='';if(fin)x=flow?`전원 도착 ${t.last}프레임`:`전원 도착 ${t.last}프레임, Flow보다 +${t.last-fl.last}`;else if(!flow&&run&&f>fl.last)x=`Flow 도착 뒤 +${Math.floor(f-fl.last)}프레임`;if(dn.textContent!==x){dn.textContent=x;dn.hidden=!x}};
+  const VN={one:'한 번만 명령했다.',stuck:'막힌 유닛에게 1초마다 다시 명령한다. 머리 위 숫자가 그 유닛이 다시 명령받은 횟수다.',all:'도착하지 못한 유닛 전부에게 2초마다 다시 명령한다. 머리 위 숫자가 다시 명령받은 횟수다.'};
+  const say=f=>v<P1?'<b>명령.</b> 두 부대에 같은 목적지로 가라고 한 번 명령한다.':v<P2?'<b>설 수 있는 칸.</b> Original은 유닛마다 지날 구역을 따로 정한다(주황색 선 96개). Flow는 먼저 드라군이 설 수 있는 칸을 찾는다. 실제로는 몇 프레임 안에 끝나는 계산을 늦춰서 보여 준다.':v<P3?'<b>남은 거리.</b> Flow는 목적지에서 바깥으로 퍼지며 모든 칸에 남은 거리를 적는다. 노란색이 가깝고 남색이 멀다. 96기가 이 한 장을 함께 읽는다.':
+    f<1000?'<b>좁은 출구.</b> 96기가 한 출구로 몰린다. 분홍 테두리가 막힌 유닛이다. Original에서는 '+VN[vr]:f<1500?'<b>넓은 길.</b> Flow의 앞줄은 목적지에 닿았다. Original은 아직 많은 유닛이 출구에 남아 있다.':f<fl.last?'<b>자리 잡기.</b> Flow 유닛은 각자 맡은 자리(검은 네모)로 가서 선다.':f<og.last?`<b>Flow는 ${fl.last}프레임에 전원 도착했다.</b> Original은 아직 오는 중이다.`:`<b>Original도 전원 도착했다.</b> ${og.last}프레임이 걸려 Flow보다 ${og.last-fl.last}프레임, 게임 시간으로 ${sec(og.last-fl.last)}초 늦다.`;
+  const LG={unit:'분홍 테두리: 막힌 유닛. 머리 위 숫자: 재명령을 받은 횟수. 흰 물결: 방금 재명령을 받음. 유닛을 누르면 두 창이 각각 그 유닛을 따라간다.',way:'Original의 선은 각 유닛이 지금까지 찾아 둔 자세한 길이다. Flow의 선은 각 유닛이 겨냥하는 조준점까지다. 조준점은 걸을수록 앞으로 옮겨 간다.',trail:'출발부터 지금까지 각 유닛이 걸은 자취다.',heat:'지금까지 유닛들이 막혀 있던 시간을 자리마다 더했다. 분홍에서 노랑으로 갈수록 오래 막혔다. 두 창의 색 기준은 같다.'};
+  // ---- graphs
+  const XM=4000,gx=f=>34+f/XM*356,mk=(id,mx,step,get)=>{const y=q=>196-q/mx*180;let h='';for(let q=0;q<=mx;q+=step)h+=`<path d="M34 ${y(q)}H390" stroke="var(--line)"/><text x="29" y="${y(q)+4}" text-anchor="end" style="font-size:12px">${q}</text>`;for(let f=0;f<=3000;f+=1000)h+=`<text x="${gx(f)}" y="215" text-anchor="middle" style="font-size:12px">${f}</text>`;h+='<text x="390" y="215" text-anchor="end" style="font-size:12px">프레임</text>';
+    for(const[t,c]of[[og,'light-dark(#d98200,#ffb02e)'],[fl,'var(--red)']]){let d='';const n=Math.min(t.n-1,Math.ceil(t.last/8));for(let k=0;k<=n;k+=2)d+=(k?'L':'M')+gx(k*8).toFixed(1)+' '+y(get(t,k)).toFixed(1);d+=`L${gx(t.last).toFixed(1)} ${y(get(t,n)).toFixed(1)}`;h+=`<path d="${d}" fill="none" stroke="${c}" stroke-width="3" stroke-linejoin="round"/><circle cx="${gx(t.last)}" cy="${y(get(t,n))}" r="4.5" fill="${c}"/>`}
+    $(id).innerHTML=h+`<path id="${id}c" d="M0 10V196" stroke="currentColor" stroke-width="1.5"/>`};
+  const G=[t=>(k=>t.na[k]),t=>(k=>t.ns[k]),t=>(k=>t.work.ms[k])];
+  const graphs=()=>{mk('g0',100,25,(t,k)=>t.na[k]);mk('g1',100,25,(t,k)=>t.ns[k]);mk('g2',1800,600,(t,k)=>t.work.ms[k])};
+  for(const i of[0,1,2])$('g'+i).onclick=e=>{const b=$('g'+i).getBoundingClientRect(),f=((e.clientX-b.left)/b.width*400-34)/356*XM;v=P3+Math.max(0,Math.min(og.last,f))/FPS;draw()};
+  const table=()=>{const K=['one','stuck','all','flow'],S=K.map(k=>ST[k]),F=ST.flow,row=(h,g)=>`<tr><th>${h}</th>${S.map((s,i)=>`<td>${g(s,i)}</td>`).join('')}</tr>`;
+    $('tab').innerHTML='<thead><tr><th></th><th>Original<br>한 번만 명령</th><th>Original<br>막힌 유닛 1초마다</th><th>Original<br>전원 2초마다</th><th>Flow<br>한 번만 명령</th></tr></thead><tbody>'+
+    row('마지막 유닛 도착',s=>`${fmt(s.last)}프레임<small>${sec(s.last)}초</small>`)+row('Flow와의 차이',(s,i)=>i===3?'기준':`+${fmt(s.last-F.last)}프레임<small>${(s.last/F.last).toFixed(2)}배 걸림</small>`)+row('유닛 평균 도착',s=>`${fmt(s.mean)}프레임`)+
+    row('유닛당 막힌 시간',s=>`${fmt(s.stuck/N)}프레임<small>${sec(s.stuck/N)}초</small>`)+row('재명령',s=>s.rounds?`${s.rounds}번<small>명령 ${s.cmds}개, 유닛당 최다 ${s.maxagain}번</small>`:'0번')+
+    row('길 탐색 합계',(s,i)=>i===3?`${fmt(s.fields+s.locals)}번<small>맵 전체 ${s.fields}번, 유닛 주변 ${fmt(s.locals)}번</small>`:`${fmt(s.finds)}번<small>살펴본 지점 ${fmt(s.nodes/1e4)}만 개</small>`)+
+    row('CPU 시간 합계',s=>`${fmt(s.ms)}ms<small>약 ${(s.ms*2.9/100).toFixed(0)}억 사이클</small>`)+row('프레임당 평균',s=>`${(s.ms/s.last).toFixed(2)}ms<small>한 프레임 42ms의 ${(s.ms/s.last/.42).toFixed(1)}%</small>`)+row('가장 무거운 프레임',s=>`${s.msmax.toFixed(1)}ms`)+'</tbody>'};
+  const draw=()=>{const f=Math.max(0,(v-P3)*FPS),scan=v<P1?0:Math.min(1,(v-P1)/(P2-P1)/.85),wave=v<P2?-1:v>=P3?1e8:Fm*Math.min(1,(v-P2)/(P3-P2)/.92);paint(v>=P2?1:scan,wave>=Fm?1e8:wave);pane('o');pane('f');
+    const h=say(f);if(sc!==h){sc=h;$('say').innerHTML=h}const c=v<P1?0:v<P2?1:v<P3?2:f<1500?3:f<fl.last?4:f<og.last?5:6;[...$('chap').children].forEach((b,i)=>b.setAttribute('aria-pressed',i===c));$('clock').textContent=v<P3?'명령 직후':`${fmt(Math.min(f,og.last))}프레임, ${sec(Math.min(f,og.last))}초`;$('bar').value=v/END*100;
+    const X=gx(Math.min(f,XM)).toFixed(1),u=t=>Math.min(t.n-1,Math.min(f,t.last)/8|0);G.forEach((q,i)=>{$('g'+i+'c').setAttribute('d',`M${X} 10V196`);const a=q(og)(u(og)),b=q(fl)(u(fl)),w=i===2?'ms':'기',z=`<b class="ko">Original ${fmt(f<og.last?a:[N,0,og.stat.ms][i])}${w}</b>, <b class="kf">Flow ${fmt(f<fl.last?b:[N,0,fl.stat.ms][i])}${w}</b>`;if($('k'+i).innerHTML!==z)$('k'+i).innerHTML=z})};
+  const names=()=>[['명령',0],['설 수 있는 칸',P1],['남은 거리',P2],['걷기',P3],['자리 잡기',P3+1500/FPS],['Flow 도착',P3+fl.last/FPS],['Original 도착',P3+og.last/FPS]];
+  const press=(id,k)=>[...$(id).children].forEach(b=>b.setAttribute('aria-pressed',b.dataset.k===k)),run=q=>{on=q;$('play').textContent=q?'멈춤':v>=END?'처음부터 다시':'재생'};
+  $('chap').innerHTML=names().map((n,i)=>`<button id="c${i}">${n[0]}</button>`).join('');names().forEach((n,i)=>$('c'+i).onclick=()=>{v=names()[i][1]+.001;moved=9;run(true);draw()});
+  const glide=()=>{from={o:V.o,f:V.f};moved=0},toggle=()=>{if(v>=END){v=0;moved=9}run(!on);draw()},setCam=k=>{glide();cam=k;press('cam',k);draw()};
+  const use=()=>{END=P3+(og.last+60)/FPS;v=Math.min(v,END);graphs();press('var',vr);draw()};
+  for(const b of $('var').children)b.onclick=async()=>{const k=b.dataset.k;try{if(!cache[k]){b.textContent+=' …';cache[k]=load(await get('orig-'+k+'.json'))}og=cache[k];vr=k;use()}catch(e){$('say').textContent='이 기록을 불러오지 못했다. 다시 눌러 보면 된다.'}b.textContent=b.textContent.replace(' …','')};
+  for(const b of $('mode').children)b.onclick=()=>{mode=b.dataset.k;press('mode',mode);$('legend').textContent=LG[mode];draw()};
+  for(const b of $('cam').children)b.onclick=()=>setCam(b.dataset.k);
+  for(const w of['o','f']){const cv=ctx[w].canvas,t=()=>w==='f'?fl:og,hit=e=>{const b=cv.getBoundingClientRect(),q=V[w],s=q[2]/b.width,x=q[0]+(e.clientX-b.left-b.width/2)*s,y=q[1]+(e.clientY-b.top-b.height/2)*s,f=Math.max(0,(v-P3)*FPS);let n=null,m=Math.max(26,18*s);for(let i=0;i<N;i++){const p=at(t(),i,f),d=Math.hypot(p[0]-x,p[1]-y);if(d<m){m=d;n=i}}return n};
+    cv.onpointermove=e=>{if(e.pointerType!=='mouse')return;const n=hit(e),o=near&&near[1];near=n===null?null:[w,n];if(!on&&o!==n)draw()};cv.onpointerleave=()=>{near=null;if(!on)draw()};cv.onclick=e=>{const n=hit(e);if(n===null)toggle();else{glide();pk=n;cam='pick';press('cam',cam);draw()}}}
+  $('play').onclick=toggle;$('bar').oninput=e=>{v=e.target.value/100*END;run(false);draw()};$('spd').onclick=()=>{speed={4:8,8:1,1:2,2:4}[speed];$('spd').textContent=speed+'배속'};
+  const size=()=>{const r=Math.min(2,devicePixelRatio||1);for(const c of[ctx.o.canvas,ctx.f.canvas]){const w=Math.round(c.clientWidth*r);if(c.width!==w){c.width=w;c.height=Math.round(w/ASP)}}draw()};
+  let t0=0;const tick=t=>{const dt=Math.min(.1,(t-t0)/1000);t0=t;requestAnimationFrame(tick);moved+=dt/.7;if(!on){if(moved<1.1)draw();return}v=Math.min(END,v+(v<P3?dt:dt*speed/4));if(v>=END)run(false);draw()};
+  $('legend').textContent=LG.unit;press('mode','unit');press('cam','auto');table();use();run(true);const ro=new ResizeObserver(size);ro.observe(ctx.o.canvas);ro.observe(ctx.f.canvas);size();requestAnimationFrame(t=>{t0=t;tick(t)});
+  window.__rec={get v(){return v},get pk(){return pk},get vr(){return vr},get cam(){return cam},view:w=>V[w],at:(w,i,f)=>at(w==='f'?fl:og,i,f),P1,P2,P3,FPS,get END(){return END},draw,seek(q){v=q;run(false);draw()}}};
+const get=async p=>{const r=await fetch(p);if(!r.ok)throw Error(p+' '+r.status);return r.json()};
+Promise.all([get('flow.json'),get('orig-stuck.json')]).then(q=>start(...q)).catch(e=>{$('say').textContent='기록을 불러오지 못했다. 페이지를 새로 고치면 다시 시도한다.';console.error(e)});
+// ---- small figures, with numbers from the same functions
+const fw=(x,y)=>(x>3&&x<6&&y<4)||x<0||y<0||x>8||y>5,c40=40,A=(x,y)=>[x*c40,y*c40-5];
+{const q=grid(9,6,(x,y)=>x>3&&x<6&&y<4,1);let h='';for(let y=0;y<6;y++)for(let x=0;x<9;x++){const[X,Y]=A(x,y),w=fw(x,y),s=q.st[y*9+x];h+=`<rect x="${X}" y="${Y}" width="39" height="39" fill="${w?'var(--wall)':s?'var(--open)':'light-dark(#c9c1da,#3d3650)'}"/>`}
+$('f1').innerHTML=h+'<text x="180" y="82" text-anchor="middle" style="fill:#fff">벽</text><text x="180" y="180" text-anchor="middle">몸이 걸린다</text><text x="60" y="122" text-anchor="middle">설 수 있다</text>'}
+{const q=grid(9,6,fw,0),o=1*9+7,V=field(q,o);let h='',tx='';for(let y=0;y<6;y++)for(let x=0;x<9;x++){const[X,Y]=A(x,y),i=y*9+x,w=fw(x,y),f=V[i]/190,c=col(Math.min(1,f)).map(Math.round);h+=`<rect x="${X}" y="${Y}" width="39" height="39" fill="${w?'var(--wall)':`rgb(${c})`}"/>`;if(!w)tx+=`<text x="${X+19.5}" y="${Y+25}" text-anchor="middle" style="fill:${f<.5?'#1c1a26':'#fff'}">${i===o?'목표':V[i]}</text>`}
+let k=1*9+1,p=[k];while(k!==o){let b=k;for(let d=0;d<8;d++){const X=k%9+DX[d],Y=(k/9|0)+DY[d];if(X<0||Y<0||X>8||Y>5||!q.st[Y*9+X])continue;if(d>3&&(!q.st[(k/9|0)*9+X]||!q.st[Y*9+k%9]))continue;if(V[Y*9+X]<V[b])b=Y*9+X}if(b===k)break;k=b;p.push(k)}
+$('f2').innerHTML=h+`<polyline points="${p.map(i=>[(i%9)*40+19.5,(i/9|0)*40+14.5]).join(' ')}" fill="none" stroke="#ef4a2e" stroke-width="9" opacity=".55" stroke-linejoin="round" stroke-linecap="round"/>`+tx}
+{let h='';for(let k=-4;k<=4;k++){const a=-.36+k*D,s=k===2;h+=`<line x1="150" y1="250" x2="${150+Math.cos(a)*(s?190:120)}" y2="${250+Math.sin(a)*(s?190:120)}" stroke="${s?'var(--red)':'var(--soft)'}" stroke-width="${s?7:2.5}" ${s?'marker-end="url(#a)"':''}/>`}$('rays').innerHTML=h}
+{let h='',n=0;for(const[x,y,c]of[[240,150,1],[290,150,1],[215,107,1],[265,107,1],[215,193,1],[265,193,1],[190,150,0],[315,107,0],[315,193,0],[165,193,0]]){h+=`<rect x="${x-19}" y="${y-19}" width="38" height="38" fill="${c?'var(--red)':'none'}" stroke="var(--red)" stroke-width="2.5" ${c?'':'stroke-dasharray="5 4"'}/>`}
+for(const[x,y,X,Y]of[[40,150,166,150],[60,250,150,208]])h+=`<rect x="${x-19}" y="${y-19}" width="38" height="38" fill="var(--red)"/><path d="M${x+24} ${y}L${X} ${Y}" stroke="currentColor" stroke-width="2.5" marker-end="url(#a)" fill="none"/>`;
+$('f3').innerHTML=h+'<circle cx="240" cy="150" r="6" fill="#fff"/><path d="M240 142V52" stroke="currentColor" stroke-width="2"/><text x="240" y="42" text-anchor="middle" style="font-size:17px">클릭한 점</text><text x="348" y="112" style="font-size:16px">맡아 둔 자리</text>'}
+$('bars').innerHTML=[['1부대, 12기',83],['2부대, 24기',78],['4부대, 48기',73],['8부대, 96기',67],['16부대, 마린 192기',60.5]].map(([n,v])=>`<div class="bar"><span>${n}</span><div><i style="width:${v}%">${v}%</i></div></div>`).join('');
+}
+</script></body></html>
