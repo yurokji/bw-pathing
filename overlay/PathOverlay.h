@@ -1,6 +1,7 @@
 #pragma once
 #include <BWAPI.h>
 #include <vector>
+#include "play_reclick.h"
 #include "play_scenario.h"
 #include "follow/follow_reach.h"
 
@@ -31,6 +32,12 @@ private:
   FollowReachUnit reach_tr_[ReachMax] {};
   int reach_ids_[ReachMax] {};
   int reach_n_ = 0;
+  PlayReclick reclick_ {};
+  BWAPI::Position reclick_look_[ReachMax] {};  // where it was at the last look
+  int reach_there_[ReachMax] {};               // has arrived
+  int reclick_times_ = 0;
+  int reclick_commands_ = 0;                   // of up to twelve units each
+  void reclick_tick();
   char reach_out_[512] {};
   void reach_write(const char* status, int arrived, int total, int stuck, int frames);
   void reach_tick();

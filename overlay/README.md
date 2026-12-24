@@ -40,8 +40,11 @@ bwapi/build/bin/PathOverlayTests.exe
 .\run-lost-temple.cmd --compare           직접 명령
 .\run-lost-temple.cmd --compare --auto    12시 스타트로 자동 이동, 끝나면 화면에 결과
 .\run-lost-temple.cmd --compare --auto --squads 8    여덟 부대(96기)로
+.\run-lost-temple.cmd --compare --auto --squads 8 --reclick stuck:1    Original만 막힌 유닛을 1초마다 다시 명령
 .\run-lost-temple.cmd --scenario 8to12 --mode 1    창 하나, Flow로 고정
 ```
+
+왼쪽 위 패널은 이동 재명령(같은 목적지로 다시 내린 명령)이 몇 번이었는지 센다. 직접 한 클릭도 센다. 유닛 위의 숫자는 그 유닛이 다시 명령받은 횟수다. `--reclick all|stuck[:초]`(기본 2초)은 `--auto`와 함께 쓰고, `--compare`에서는 Original 창만 다시 명령한다. `all`은 도착하지 못한 유닛 전부, `stuck`은 그동안 갈 수 있는 거리의 4분의 1도 못 간 유닛이다.
 
 **수치로** — `flowbench`. BWAPI도 창도 없이 엔진만 돌린다. MPQ와 맵은 `bwapi-run`의 것을 읽는다.
 

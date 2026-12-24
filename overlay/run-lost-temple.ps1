@@ -12,10 +12,17 @@
 #   --auto             with --scenario or --compare: the dragoons are sent to
 #                      the 12 o'clock start by themselves, and the result is
 #                      written on the screen
+#   --reclick all|stuck[:seconds]
+#                      with --auto: keep giving the same order again, every 2
+#                      seconds if not said, to everyone still on the way or to
+#                      those that are stuck. With --compare only the original
+#                      window does it; flow is told once.
+#   The panel at the top left counts the repeated orders, yours too.
 #
 #   .\run-lost-temple.cmd --compare
 #   .\run-lost-temple.cmd --compare --auto
 #   .\run-lost-temple.cmd --compare --auto --squads 8
+#   .\run-lost-temple.cmd --compare --auto --squads 8 --reclick stuck:1
 
 $ErrorActionPreference = "Stop"
 
@@ -28,7 +35,8 @@ foreach ($k in @(
     "BW_PATHING_SCENARIO",
     "BW_PATHING_REACH_TEST",
     "BW_PATHING_REACH_OUT",
-    "BW_PATHING_SQUADS"
+    "BW_PATHING_SQUADS",
+    "BW_PATHING_RECLICK"
   )) {
   Remove-Item "Env:$k" -ErrorAction SilentlyContinue
 }
@@ -38,6 +46,7 @@ $mode = $null
 $compare = $false
 $auto = $false
 $squads = $null
+$reclick = $null
 $forward = @()
 for ($i = 0; $i -lt $args.Count; $i++) {
   if ($args[$i] -eq "--scenario" -and ($i + 1) -lt $args.Count) {
@@ -61,6 +70,17 @@ for ($i = 0; $i -lt $args.Count; $i++) {
     $i++
     continue
   }
+  if ($args[$i] -eq "--reclick" -and ($i + 1) -lt $args.Count) {
+    $v = [string]$args[$i + 1]
+    if ($v -notmatch '^(all|stuck)(?::(\d+(?:\.\d+)?))?$') {
+      throw "reclick is all or stuck, with :seconds if wanted, got $v"
+    }
+    $who = $Matches[1]
+    $sec = if ($Matches[2]) { [double]::Parse($Matches[2], [Globalization.CultureInfo]::InvariantCulture) } else { 2 }
+    $reclick = "{0}:{1}" -f $who, [Math]::Max(1, [int][Math]::Round($sec * 24))
+    $i++
+    continue
+  }
   if ($args[$i] -eq "--compare") {
     $compare = $true
     continue
@@ -76,6 +96,9 @@ if ($compare -and -not $scenario) {
 }
 if ($auto -and -not $scenario) {
   throw "--auto needs --scenario 8to12 or --compare"
+}
+if ($reclick -and -not $auto) {
+  throw "--reclick needs --auto"
 }
 if ($squads -and -not $scenario) {
   throw "--squads needs --scenario 8to12 or --compare"
@@ -181,6 +204,8 @@ function Start-GameInstance([string]$label, [string]$lockMode, [int]$index, [int
   if ($squads) { $childEnv["BW_PATHING_SQUADS"] = $squads }
   if ($scenario) { $childEnv["BW_PATHING_SCENARIO"] = $scenario }
   if ($auto) { $childEnv["BW_PATHING_REACH_TEST"] = "watch" }
+  # (empty is not set: a window started before may have left its own)
+  $childEnv["BW_PATHING_RECLICK"] = if ($reclick -and ($total -eq 1 -or $lockMode -eq "0")) { $reclick } else { "" }
   foreach ($k in $childEnv.Keys) {
     Set-Item -Path ("Env:" + $k) -Value $childEnv[$k]
   }

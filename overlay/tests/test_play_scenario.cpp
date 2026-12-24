@@ -1,4 +1,5 @@
 #include "play_scenario.h"
+#include "play_reclick.h"
 #include <cstdio>
 
 static int g_scen_fails = 0;
@@ -20,6 +21,12 @@ int run_play_scenario_tests() {
   if (play_scenario_squads(nullptr) != 2 || play_scenario_squads("") != 2) fail("squads: two when not given");
   if (play_scenario_squads("1") != 1 || play_scenario_squads("8") != 8) fail("squads: one to eight");
   if (play_scenario_squads("0") != 2 || play_scenario_squads("9") != 2 || play_scenario_squads("12") != 2) fail("squads: out of range");
+
+  if (play_reclick_parse(nullptr).who || play_reclick_parse("").who || play_reclick_parse("all").who || play_reclick_parse("all:0").who || play_reclick_parse("some:48").who) fail("reclick: nobody");
+  const PlayReclick all = play_reclick_parse("all:48"), stuck = play_reclick_parse("stuck:24");
+  if (all.who != 1 || all.every != 48 || stuck.who != 2 || stuck.every != 24) fail("reclick: who and how often");
+  if (play_reclick_due(all, 0) || play_reclick_due(all, 47) || !play_reclick_due(all, 48) || !play_reclick_due(all, 96) || play_reclick_due(PlayReclick{}, 48)) fail("reclick: when");
+  if (!play_reclick_wants(all, 999, 5) || play_reclick_wants(stuck, 30, 5) || !play_reclick_wants(stuck, 29, 5)) fail("reclick: whom");
 
   int dx = 0, dy = 0;
   play_scenario_clock_dir(12, &dx, &dy);

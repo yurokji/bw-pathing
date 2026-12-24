@@ -71,8 +71,8 @@ void PathOverlay::reach_write(const char* status, int arrived, int total, int st
   const char* path = reach_out_[0] ? reach_out_ : "follow_reach_last.txt";
   FILE* f = std::fopen(path, "w");
   if (f) {
-    std::fprintf(f, "status=%s mode=%d arrived=%d total=%d stuck=%d frames=%d dest=%d,%d\n",
-                 status, reach_mode_, arrived, total, stuck, frames, reach_dest_.x, reach_dest_.y);
+    std::fprintf(f, "status=%s mode=%d arrived=%d total=%d stuck=%d frames=%d dest=%d,%d again=%d commands=%d\n",
+                 status, reach_mode_, arrived, total, stuck, frames, reach_dest_.x, reach_dest_.y, reclick_times_, reclick_commands_);
     std::fclose(f);
   }
   std::printf("REACH %s mode=%d arrived=%d/%d stuck=%d frames=%d\n",
@@ -92,6 +92,9 @@ void PathOverlay::onStart()
   reach_out_[0] = 0;
   reach_watch_ = 0;
   reach_result_[0] = 0;
+  reclick_ = play_reclick_parse(std::getenv("BW_PATHING_RECLICK"));
+  reclick_times_ = 0;
+  reclick_commands_ = 0;
 
   const char* name = std::getenv("BW_PATHING_SCENARIO");
   int id = play_scenario_id_from_name(name);
@@ -157,6 +160,22 @@ void PathOverlay::onEnd(bool)
   scenario_phase_ = 0;
 }
 
+void PathOverlay::reclick_tick() {
+  if (!play_reclick_due(reclick_, reach_frames_)) return;
+  BWAPI::Unitset again;
+  for (int i = 0; i < reach_n_; ++i) {
+    BWAPI::Unit u = BWAPI::Broodwar->getUnit(reach_ids_[i]);
+    if (!u || !u->exists() || reach_there_[i]) continue;
+    const double moved = u->getPosition().getDistance(reclick_look_[i]);
+    reclick_look_[i] = u->getPosition();
+    if (play_reclick_wants(reclick_, moved, u->getType().topSpeed())) again.insert(u);
+  }
+  if (again.empty()) return;
+  again.move(reach_dest_);
+  ++reclick_times_;
+  reclick_commands_ += ((int)again.size() + 11) / 12;
+}
+
 void PathOverlay::reach_tick() {
   if (!reach_on_) return;
   if (scenario_phase_ == 1 || scenario_phase_ == 3) return;
@@ -177,6 +196,8 @@ void PathOverlay::reach_tick() {
       if (reach_n_ >= ReachMax) break;
       reach_ids_[reach_n_] = u->getID();
       follow_reach_unit_reset(&reach_tr_[reach_n_], u->getPosition().x, u->getPosition().y);
+      reclick_look_[reach_n_] = u->getPosition();
+      reach_there_[reach_n_] = 0;
       ++reach_n_;
       u->move(reach_dest_);
     }
@@ -200,13 +221,18 @@ void PathOverlay::reach_tick() {
     const int d = follow_reach_dist(x, y, reach_dest_.x, reach_dest_.y);
     const int at = d <= reach_px ? 1 : 0;
     arrived += at;
+    if (at) reach_there_[i] = 1;
     stuck += follow_reach_unit_sample(&reach_tr_[i], x, y, at);
   }
   const int total = reach_n_;
   // (some of a large army stand in a queue for that long: it is stuck when
   // none of those still on the way gets on)
-  const FollowReachStatus st = follow_reach_group(arrived, total, stuck >= total - arrived ? stuck : 0, reach_frames_);
-  if (st == FollowReachRun) return;
+  // (and whoever keeps clicking has not given up on them)
+  const FollowReachStatus st = follow_reach_group(arrived, total, !reclick_.who && stuck >= total - arrived ? stuck : 0, reach_frames_);
+  if (st == FollowReachRun) {
+    reclick_tick();
+    return;
+  }
   const char* name = "timeout";
   if (st == FollowReachArrived) name = "arrived";
   else if (st == FollowReachStuck) name = "stuck";
@@ -223,9 +249,9 @@ void PathOverlay::reach_tick() {
 void PathOverlay::onFrame()
 {
   if (reach_watch_) {
-    if (reach_result_[0]) BWAPI::Broodwar->drawTextScreen(8, 8, "%s", reach_result_);
+    if (reach_result_[0]) BWAPI::Broodwar->drawTextScreen(8, 138, "%s", reach_result_);
     else if (reach_issued_) {
-      BWAPI::Broodwar->drawTextScreen(8, 8, "%s  f=%d", follow_mode_name(follow_mode_sanitize(reach_mode_)), reach_frames_);
+      BWAPI::Broodwar->drawTextScreen(8, 138, "%s  f=%d", follow_mode_name(follow_mode_sanitize(reach_mode_)), reach_frames_);
     }
   }
   if (scenario_phase_ == 1) {
