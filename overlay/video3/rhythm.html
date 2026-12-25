@@ -1,0 +1,111 @@
+<!DOCTYPE html>
+<html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>스캐럽 리듬게임</title>
+<meta name="claude:search" content="스타크래프트 스캐럽을 음악에 맞춰 피하는 버튼 하나짜리 한국어 리듬게임. 스캐럽은 9프레임마다, 159 BPM으로 눈을 뜬다. 박자에 맞춰 방향을 바꾸면 살고 어긋나면 터진다. 주황색 땅, 만화풍 그림. scarab, probe, one button rhythm game, sampling.">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Jua&family=Gowun+Dodum&display=swap">
+<style>
+:root{color-scheme:light}*{box-sizing:border-box;min-width:0}
+body{margin:0;background:#fff3df;color:#33131c;font:17px/1.65 "Gowun Dodum","Apple SD Gothic Neo","Malgun Gothic",sans-serif;overflow-x:clip}
+h1,h2,button,#say,b,td,th{font-family:Jua,"Apple SD Gothic Neo","Malgun Gothic",sans-serif;font-weight:400}
+#top{background:#e2814d}header{padding:12px 16px 4px;text-align:center;min-height:104px;display:grid;align-content:center}
+h1{margin:0;font-size:17px}#say{margin:0;font-size:clamp(23px,4.2vw,36px);line-height:1.2;word-break:keep-all;text-wrap:balance}
+canvas{display:block;width:100%;height:clamp(320px,52vh,540px);touch-action:manipulation;cursor:pointer;user-select:none;-webkit-user-select:none;-webkit-tap-highlight-color:transparent}
+canvas:focus-visible{outline:4px solid #137a7f;outline-offset:-4px}
+nav{background:#33131c;padding:10px 16px;display:flex;flex-wrap:wrap;gap:8px;justify-content:center}
+button{font-size:17px;min-height:44px;padding:4px 14px;border:0;border-radius:12px;background:#633041;color:#fff;cursor:pointer}
+button:hover{background:#7d4054}button:focus-visible{outline:3px solid #137a7f;outline-offset:3px}
+button[aria-pressed=true]{background:#ffd23f;color:#33131c}#spd{background:#fff;color:#33131c}
+main{max-width:820px;margin:auto;padding:26px 16px 40px}h2{font-size:27px;line-height:1.25;margin:0 0 12px;word-break:keep-all}
+p{margin:0 0 12px;word-break:keep-all}table{border-collapse:collapse;width:100%;margin:0 0 18px;font-size:19px}td{padding:9px 4px;border-bottom:1px solid #e2b98f}td:last-child{text-align:right;color:#a13124;font-size:24px;white-space:nowrap}
+footer{border-top:2px solid #e2814d;margin-top:20px;padding-top:14px;font-size:15px}
+</style></head><body>
+<div id="top"><header><h1 id="name"></h1><p id="say" aria-live="polite"></p></header>
+<canvas id="cv" tabindex="0" role="button" aria-label="누르면 일꾼이 반대쪽으로 돕니다"></canvas>
+<nav><button data-m="demo">시범</button><button data-m="play">음악에 맞춰 하기</button><button data-m="mute">음악 없이</button><button data-m="hide">박자 숨긴 스캐럽</button><button id="spd"></button></nav></div>
+<main><h2>쿵 소리에 맞춰 한 번씩 누르세요</h2>
+<p>화면을 누르거나 스페이스 바를 치면 일꾼이 반대쪽으로 돕니다. 스캐럽은 <b>쿵 하는 순간에만 눈을 뜹니다.</b> 그때마다 방향을 바꾸면, 스캐럽은 늘 일꾼이 떠난 자리에 도착합니다.</p>
+<table><tr><td>박자에 맞춰 방향을 바꾼다</td><td>96% 생존</td></tr><tr><td>자기 마음대로 일정하게 왔다 갔다 한다</td><td>잘해야 37%</td></tr><tr><td>박자보다 0.13초 늦게 바꾼다</td><td>0%</td></tr><tr><td>스캐럽이 박자를 숨겼는데, 일정하게 왔다 갔다 한다</td><td>3% 이하</td></tr><tr><td>한쪽 끝까지 달려가 선다</td><td>0%</td></tr></table>
+<h2>왜 9프레임일까</h2>
+<p>스캐럽은 9프레임에 한 번만 일꾼을 보고 갈 곳을 정합니다. 게임의 가장 빠른 속도에서는 0.38초마다 한 번, 음악으로 치면 <b>159 BPM</b>입니다. 그 사이에 일꾼은 9 × 4.92 = 44픽셀을 가고, 스캐럽은 23픽셀 안까지 와야 터집니다.</p>
+<footer>눈 뜨는 간격과 예측 방법은 게임을 재현한 엔진(OpenBW)의 코드에서 가져왔습니다. 길이 80픽셀의 좁은 길에서 상황마다 1,500발을 계산한 결과입니다. 게임에서는 박자 앞뒤로 3프레임까지 정박으로 쳐 주므로 표보다 쉽습니다. 이 일꾼은 가속 없이 바로 돌아서고, 일꾼을 부딪히게 할 것도 없습니다. 실제 게임에서 확인한 것은 아닙니다. 박자를 숨긴 스캐럽은 지어낸 개조판입니다.</footer></main>
+<script>
+{
+const VS=16,VP=4.92,BEAT=9,LIFE=90,H=40,FPS=1000/42,SHOTS=6;
+const gap=(s,w)=>Math.hypot(Math.max(0,Math.abs(s.x-w.x)-13),Math.max(0,Math.abs(s.y-w.y)-13));
+function lead(s,w){let dx=Math.abs(w.x-s.x),dy=Math.abs(w.y-s.y);if(dx<dy)[dx,dy]=[dy,dx];const t=Math.floor((dx/4<dy?dx+dy*(3/8+3/64+3/256):dx)/(2*VS));return{x:w.x+w.vx*t,y:0}}
+// One frame. g: {w,dir,s,aim,lock,n,age}. Returns 'hit' or 'gone' when the scarab ends.
+function step(g,hide){let ev=null;g.since++;
+ if(g.n<=0){g.n=hide?5+Math.floor(Math.random()*9):BEAT;g.since=0;g.looked=true;if(g.s){if(gap(g.s,g.w)<=10){ev='hit'}else if(g.w.vx&&gap(g.s,g.w)<=256)g.aim=lead(g.s,g.w);else if(g.lock<=0){g.aim={x:g.w.x,y:0};g.lock=15}}}
+ if(ev!=='hit'){const x=Math.max(-H,Math.min(H,g.w.x+g.dir*VP));g.w={x,y:0,vx:x-g.w.x};
+  if(g.s){const dx=g.aim.x-g.s.x,dy=g.aim.y-g.s.y,q=Math.hypot(dx,dy);if(q>.1)g.s.h=Math.atan2(dy,dx);g.s=q<=VS?{...g.s,x:g.aim.x,y:g.aim.y}:{...g.s,x:g.s.x+dx/q*VS,y:g.s.y+dy/q*VS};g.lock--;if(++g.age>=LIFE)ev='gone'}}
+ g.n--;return ev}
+const copy=g=>({...g,w:{...g.w},s:g.s&&{...g.s},aim:g.aim&&{...g.aim}});
+const fresh=()=>({w:{x:0,y:0,vx:0},dir:1,s:null,aim:null,lock:0,n:BEAT,since:0,age:0});
+function launch(g,a,d){g.s={x:g.w.x+Math.cos(a)*d,y:Math.sin(a)*d,h:a+Math.PI};g.aim={x:g.w.x,y:0};g.lock=15;g.age=0}
+// Only shots that a player on the beat can live through.
+function fair(g){for(let i=0;i<60;i++){const c=copy(g);launch(c,Math.random()*6.2832,130+Math.random()*120);const keep=copy(c);let ok=true;for(const late of [0,1]){const t=copy(keep);let ev=null;while(!ev){if(t.since===late)t.dir=-t.dir;ev=step(t,false)}if(ev==='hit'){ok=false;break}}if(ok)return keep}const c=copy(g);launch(c,-1.57,200);return c}
+const $=i=>document.getElementById(i),cv=$('cv'),c=cv.getContext('2d'),INK='#33131c',YEL='#ffd23f';
+const NAMES={demo:'시범: 박자를 아는 일꾼',play:'음악에 맞춰 하기',mute:'음악 없이 하기',hide:'박자를 숨긴 스캐럽'};
+const WAIT={demo:'쿵 할 때마다 방향을 바꿉니다',play:'쿵 소리에 맞춰 누르세요',mute:'이번엔 소리가 없습니다',hide:'이제 눈 뜨는 간격이 제멋대로입니다'};
+let mode='demo',pace=1,G=fresh(),prev=copy(G),F=0,T0=0,next=0,rest=18,shot=0,lived=0,boom=null,note='',noteAt=-99,over=false,ac=null,out=null,fr=0,t=0;
+const sound=()=>ac&&ac.state==='running'&&mode!=='mute';
+const now=()=>ac&&ac.state==='running'?ac.currentTime-(ac.outputLatency||0):performance.now()/1000;
+const PACE=[[.4,'아주 느리게 (64 BPM)'],[.6,'느리게 (95 BPM)'],[1,'실제 속도 (159 BPM)']],fps=()=>FPS*PACE[pace][0];
+let src='';
+function rebase(){T0=now()-F/fps();next=Math.ceil(F/BEAT)*BEAT;src=ac&&ac.state==='running'?'a':'p'}
+function wake(){if(!ac){try{ac=new (window.AudioContext||window.webkitAudioContext)();out=ac.createGain();out.gain.value=.5;out.connect(ac.destination)}catch(e){ac=null;return}}if(ac.state!=='running')ac.resume().then(rebase)}
+function tone(at,f,len,type,vol,to){const o=ac.createOscillator(),v=ac.createGain();o.type=type;o.frequency.setValueAtTime(f,at);if(to)o.frequency.exponentialRampToValueAtTime(to,at+len);v.gain.setValueAtTime(vol,at);v.gain.exponentialRampToValueAtTime(.001,at+len);o.connect(v).connect(out);o.start(at);o.stop(at+len+.02)}
+let nb=null;function noise(at,len,vol,hp){if(!nb){nb=ac.createBuffer(1,ac.sampleRate*.6,ac.sampleRate);const d=nb.getChannelData(0);for(let i=0;i<d.length;i++)d[i]=Math.random()*2-1}const s=ac.createBufferSource(),v=ac.createGain(),q=ac.createBiquadFilter();s.buffer=nb;q.type=hp?'highpass':'lowpass';q.frequency.value=hp||700;v.gain.setValueAtTime(vol,at);v.gain.exponentialRampToValueAtTime(.001,at+len);s.connect(q).connect(v).connect(out);s.start(at);s.stop(at+len+.02)}
+const BASS=[110,110,130.8,110,98,98,87.3,98],TUNE=[440,523,659,523,440,392,349,392,440,523,659,784,659,587,523,494];
+function music(){if(!ac||ac.state!=='running')return;const lat=ac.outputLatency||0;while(next/fps()+T0+lat<ac.currentTime+.18){const at=Math.max(ac.currentTime,next/fps()+T0+lat),b=Math.round(next/BEAT),half=BEAT/fps()/2;
+ if(sound()&&!over){tone(at,150,.16,'sine',.9,45);if(b%2)noise(at,.09,.22,1800);noise(at+half,.04,.1,7000);tone(at,BASS[(b>>1)%8],half*1.5,'triangle',.35);if(b%16>3)tone(at+(b%3===2?half:0),TUNE[b%16],half*.9,'square',.07)}next+=BEAT}}
+// A tap within three frames of a look counts as on the beat: an early one waits for it, a late one is played again from it.
+const EASY=3;let snap=null,pending=false;
+function press(){const e=G.since,early=G.n+1;noteAt=t;if(mode==='hide'){G.dir=-G.dir;note=G.dir>0?'→':'←';return}
+ if(early<=EASY){pending=!pending;note='딱!'}
+ else if(e<=EASY&&snap&&!snap.used){note='딱!';if(G.s&&snap.g.s){const g=copy(snap.g);g.dir=-g.dir;for(let i=0;i<e;i++){prev=copy(g);step(g,false)}G=g}else G.dir=-G.dir;snap.used=true}
+ else{G.dir=-G.dir;note=e<=5?'늦음':'빠름'}}
+function start(m){mode=m;G=fresh();prev=copy(G);F=0;rest=m==='demo'?18:36;shot=lived=0;boom=null;over=false;note='';snap=null;pending=false;document.querySelectorAll('[data-m]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.m===m));$('name').textContent=NAMES[m];rebase()}
+function frame(){prev=copy(G);F++;
+ const atLook=G.n<=0;if(mode==='demo'&&atLook)G.dir=-G.dir;
+ const ev=step(G,mode==='hide');
+ if(atLook){if(!G.s&&!over){rest-=BEAT;if(rest<0){if(shot>=SHOTS){over=mode!=='demo';if(!over){shot=lived=0}rest=18}else{shot++;const keep=G;if(mode==='hide'){launch(G,Math.random()*6.2832,130+Math.random()*120)}else{G=fair({...keep});}prev=copy(G);boom=null}}}}
+ if(atLook){const p=pending;if(p){G.dir=-G.dir;pending=false}snap={g:copy(G),used:p}}
+ if(ev){boom={x:G.s.x,y:G.s.y,t,hit:ev==='hit',wx:G.w.x};if(ev==='gone')lived++;G.s=null;rest=18;if(ev==='hit'&&ac&&ac.state==='running'&&mode!=='demo'){noise(ac.currentTime,.5,.9);tone(ac.currentTime,90,.4,'sine',.8,30)}}}
+const tx=(s,x,y,q,col=INK)=>{c.font=`${q}px Jua,"Malgun Gothic",sans-serif`;c.fillStyle=col;c.textAlign='center';c.textBaseline='middle';c.fillText(s,x,y)};
+const el=(x,y,a,b,col,r=0)=>{c.fillStyle=col;c.beginPath();c.ellipse(x,y,a,b,r,0,7);c.fill()};
+function probe(x,y,u,run,face,ghost){c.save();c.translate(x,y);if(ghost){c.globalAlpha=.5;el(0,0,u*.5,u*.4,'#fff');c.restore();return}el(0,u*.5,u*.5,u*.15,'#33131c44');if(run)c.translate(0,Math.sin(t*18)*u*.05);el(0,.08*u,u*.52,u*.4,'#c9962b');el(0,-.04*u,u*.48,u*.38,'#f6cf5e');el(-u*.16,-u*.22,u*.17,u*.08,'#fff0b5',-.3);el(face*u*.18,0,u*.18,u*.18,'#fff');el(face*u*.23,0,u*.1,u*.1,'#1b6fd0');c.restore()}
+function scarab(x,y,u,open,h){el(x,y+u*.3,u*.5,u*.15,'#33131c44');c.save();c.translate(x,y);c.rotate(h);if(Math.cos(h)<0)c.scale(1,-1);c.strokeStyle=INK;c.lineWidth=u*.08;c.lineCap='round';for(let i=-1;i<2;i++){const s=Math.sin(t*28+i*2)*u*.1;for(const m of [-1,1]){c.beginPath();c.moveTo(i*u*.22,m*u*.2);c.lineTo(i*u*.28+s*m,m*u*.42);c.stroke()}}
+ el(0,0,u*.5,u*.33,'#7b2fa0');el(-u*.1,-u*.13,u*.24,u*.09,'#b578d6',-.2);if(open){el(u*.26,-u*.03,u*.22,u*.22,'#fff');el(u*.32,-u*.03,u*.11,u*.11,INK)}else{c.strokeStyle='#fff';c.lineWidth=u*.07;c.beginPath();c.arc(u*.26,-u*.06,u*.14,.3,2.8);c.stroke()}c.restore()}
+let said='';
+function draw(r){const w=cv.clientWidth,h=cv.clientHeight,q=devicePixelRatio||1;if(cv.width!==Math.round(w*q)||cv.height!==Math.round(h*q)){cv.width=Math.round(w*q);cv.height=Math.round(h*q)}
+ c.setTransform(q,0,0,q,0,0);const Z=Math.min(w/250,h/230),X=v=>w/2+v*Z,Y=v=>h*.52+v*Z,u=30*Z,mix=(a,b)=>a+(b-a)*r,open=G.since<2&&G.looked;
+ c.fillStyle='#e2814d';c.fillRect(0,0,w,h);for(let i=-9;i<9;i++)for(let j=-6;j<6;j++){const v=Math.abs(Math.sin(i*12.9+j*78.2)*43758)%1;el(X(i*42+v*30),Y(j*42+v*v*34),(2+v*5)*Z*.7,(1+v*2)*Z*.7,v>.5?'#cf6d3b':'#ee9a68')}
+ // the lane
+ c.fillStyle='#c9632f';c.beginPath();c.roundRect(X(-H-17),Y(-15),(2*H+34)*Z,34*Z,17*Z);c.fill();
+ for(const sd of [-1,1])for(const [dx,hh,ww] of [[-9,20,13],[4,30,16],[17,21,13]]){const x=X(sd*(H+32)+dx-4),y=Y(17);c.fillStyle='#2a6fb5';c.beginPath();c.moveTo(x-ww/2*Z,y);c.lineTo(x-ww/3*Z,y-hh*.7*Z);c.lineTo(x,y-hh*Z);c.lineTo(x+ww/3*Z,y-hh*.7*Z);c.lineTo(x+ww/2*Z,y);c.fill();c.fillStyle='#8cc4ee';c.beginPath();c.moveTo(x-ww/3*Z,y-hh*.7*Z);c.lineTo(x,y-hh*Z);c.lineTo(x,y-3*Z);c.lineTo(x-ww/4*Z,y-3*Z);c.fill()}
+ const wx=X(mix(prev.w.x,G.w.x)),wy=Y(0);
+ if((mode==='demo'||mode==='play')&&!over){const p=Math.min(1,(G.since+r)/BEAT);c.strokeStyle=p>.85||G.since<1?YEL:'#fff';c.lineWidth=4;c.beginPath();c.arc(wx,wy,u*(.72+(1-p)*.95),0,7);c.stroke()}
+ if(G.s&&G.aim&&!boom){probe(X(G.aim.x),Y(0),u,0,1,true)}
+ const dead=boom&&boom.hit&&t-boom.t<.7;
+ if(!dead)probe(wx,wy,u,G.w.vx,G.dir,false);
+ if(G.s){const p=prev.s||G.s;scarab(X(mix(p.x,G.s.x)),Y(mix(p.y,G.s.y)),u*.8,open,G.s.h)}
+ if(boom&&t-boom.t<1.1){const p=Math.min(1,(t-boom.t)/.35);if(boom.hit){for(let j=0;j<12;j++){const d=u*(.5+p*1.5)*(j%2?1:.7);el(X(boom.wx)+Math.cos(j*.5236)*d,Y(0)+Math.sin(j*.5236)*d,u*.26*(1-p*.4),u*.26*(1-p*.4),j%2?YEL:'#fff')}tx('펑!',X(boom.wx),Y(0),u*(.7+p*.4))}else{c.globalAlpha=1-p;el(X(boom.x),Y(boom.y),u*.5*(1+p),u*.4*(1+p),'#b578d6');c.globalAlpha=1;tx('피했다!',w/2,Y(-62),34,'#fff')}}
+ if(note&&t-noteAt<.45&&!over){tx(note,w/2,Y(42),note==='딱!'?38:28,note==='딱!'?YEL:'#fff')}
+ for(let i=0;i<SHOTS;i++){const x=w/2+(i-(SHOTS-1)/2)*24;el(x,h-22,8,8,i<hist.length?(hist[i]?YEL:INK):'#ffffff55')}
+ if(over){c.fillStyle='#33131ccc';c.fillRect(0,0,w,h);tx(`${lived} / ${SHOTS}`,w/2,h*.4,72,YEL);tx('누르면 다시 합니다',w/2,h*.62,24,'#fff')}
+ const s=over?(lived>=5?'이 정도면 스캐럽이 불쌍합니다':lived>=3?'절반 넘게 피했습니다':mode==='play'?'쿵 소리와 동시에 눌러 보세요':'박자를 모르면 이렇게 됩니다'):shot===0?WAIT[mode]:boom&&boom.hit&&t-boom.t<1.2?'눈 뜬 순간에 너무 가까웠습니다':WAIT[mode];if(s!==said){said=s;$('say').textContent=s}}
+let hist=[],seen=null;
+function tick(ms){t=ms/1000;if((ac&&ac.state==='running'?'a':'p')!==src)rebase();let want=(now()-T0)*fps();if(want-F>30||want<F-2){rebase();want=F}while(F+1<=want){frame();if(boom&&boom!==seen){seen=boom;hist.push(!boom.hit)}if(shot===0&&!over)hist=[]}music();draw(Math.max(0,Math.min(1,want-F)));requestAnimationFrame(tick)}
+const label=()=>$('spd').textContent=PACE[pace][1];
+document.querySelectorAll('[data-m]').forEach(b=>b.onclick=()=>{wake();hist=[];start(b.dataset.m);cv.focus({preventScroll:true})});
+$('spd').onclick=()=>{pace=(pace+1)%3;label();rebase()};
+const act=()=>{wake();if(mode!=='demo'&&!over){press();return}if(over){hist=[];start(mode)}else if(mode==='demo'){hist=[];start('play')}};
+cv.addEventListener('pointerdown',e=>{e.preventDefault();cv.focus({preventScroll:true});act()});
+addEventListener('keydown',e=>{if(e.repeat||(e.code!=='Space'&&e.code!=='Enter')||e.target.tagName==='BUTTON')return;e.preventDefault();act()});
+label();start('demo');requestAnimationFrame(tick);
+// Checks: play whole rounds without a screen.
+window.__try=(late,hide,n=400,own)=>{let live=0;for(let i=0;i<n;i++){let g=fresh();const per=own||0;let ph=Math.floor(Math.random()*18);const act=()=>{if(per){if((ph++)%per===0)g.dir=-g.dir}else if(late>=0?g.since===late:g.n===-late&&g.since>2)g.dir=-g.dir};for(let k=0;k<27;k++){act();step(g,hide)}while(g.n>0){act();step(g,hide)}if(hide)launch(g,Math.random()*6.2832,130+Math.random()*120);else g=fair(g);let ev=null;while(!ev){act();ev=step(g,hide)}if(ev==='gone')live++}return Math.round(live/n*100)};
+window.__st=()=>({mode,F,shot,lived,hist:hist.length,over,ac:ac&&ac.state,since:G.since,n:G.n});
+}
+</script></body></html>
