@@ -33,20 +33,29 @@ cd overlay/video && python voice.py && python sfx.py && python render.py video &
 
 수치의 출처는 `docs/superpowers/specs/2026-12-20-flow-follow-design.md`와 `overlay/bench-out/explain/`의 기록입니다.
 
-## 숏츠 "길 막힌 36번 드라군" (1080×1920, 60fps, 약 57초)
+## 숏츠 (1080×1920, 60fps, 약 53초)
 
-본편에 없던, 처음부터 끝까지 자르지 않은 길찾기입니다. 설명 페이지(`overlay/explain/`)의 드라군과 기록을 그대로 씁니다.
+본편에 없던, 처음부터 끝까지 자르지 않은 길찾기입니다. 설명은 하지 않습니다. 이름은 셋입니다: 무식한 드라군(Original, 한 번만 명령), 무식한 드라군 연타 강제 이동(Original, 막힌 유닛만 1초마다 다시 명령), 유체역학 드라군(Flow).
+
+| 순서 | 장면 |
+|---|---|
+| G | 게임 화면. 세 기록을 8배속으로 끝까지, 이름 말고는 아무것도 없습니다. |
+| A | 허둥대는 36번 드라군을 확대, 8배속. 아래는 유체역학의 같은 36번입니다. |
+| B | 96기 전부, 10배속. 줄마다 카메라가 따로 움직입니다. |
+| C | 시상대 |
+
+A, B, C는 설명 페이지(`overlay/explain/`)의 드라군에 표정을 붙인 것입니다. 걷고, 막히고, 되돌아서고, 도착하는 것은 기록 그대로이고, 표정과 말과 폴짝거림은 재미로 넣었습니다.
 
 | 파일 | 하는 일 |
 |---|---|
-| `shorts.js`, `shorts.html` | 시각 `t`의 화면을 그리는 `render(t)`. 36번 비교(8배속), 96기 전부(세 기록, 4배속 고정, 무편집), 결과 순서입니다. |
-| `shorts.py` | `stills [초..]`는 정지 화면, `video`는 `bench-out/video/shorts.mp4`. 소리는 기록에 맞춰 합성합니다(도착 한 기가 음 하나). |
+| `shorts.js`, `shorts.html` | 시각 `t`의 화면을 그리는 `render(t)`. 말풍선은 `SAY`, 큰 글자는 `HA`와 `HAB`에 있습니다. |
+| `shorts.py` | `stills [초..]`는 정지 화면, `video`는 `bench-out/video/shorts.mp4`. 소리도 여기서 만듭니다. |
 
 ```
 cd overlay/video && python shorts.py video
 ```
 
 - `bench-out/explain/`의 JSON 세 개(`flow`, `orig-one`, `orig-stuck`)가 필요합니다.
-- `shot.py`가 만든 게임 그림(`bench-out/video/shot/`)이 있으면 창이 실제 게임 화면으로 바뀌었다가 돌아옵니다. 바뀌는 구간은 `shorts.js`의 `SKA`, `SKB`(프레임)입니다. 없으면 설명 페이지의 드라군만 나옵니다.
+- G에는 `shot.py`가 만든 게임 그림(`bench-out/video/shot/`)이 필요합니다. 없으면 `NO GAME PICTURES`라고 알리고 G 없이 만듭니다.
 - 대답 소리(`bench-out/video/dragoon-sfx/`)가 있으면 출발과 첫 재명령에 작게 깔립니다.
-- 36번은 한 번만 명령한 Original에서 가장 많이 되돌아선 드라군입니다. 목적지까지 남은 길이 60픽셀 넘게 다시 늘어난 횟수가 6번이고, Flow의 36번은 0번입니다. `stills`가 이 값을 함께 출력합니다.
+- 36번은 무식한 드라군 가운데 가장 많이 되돌아선 드라군입니다. 목적지까지 남은 길이 60픽셀 넘게 다시 늘어난 횟수가 6번이고, 유체역학의 36번은 0번입니다. `stills`가 이 값과 도착 시간을 출력합니다.

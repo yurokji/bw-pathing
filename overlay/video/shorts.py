@@ -1,6 +1,6 @@
 # shorts.py stills [seconds ..] | shorts.py video   -> bench-out/video/shorts.mp4 (1080x1920, 60 frames a second)
 # Needs the recordings in bench-out/explain (or, on a computer without them, the JSON files of the explaining page).
-# If shot.py has written the game's own pictures, the windows also show the game; if not, only the explaining page's dragoons.
+# The first part is the game itself and needs its own pictures (shot.py, bench-out/video/shot); without them it is left out.
 import base64, functools, json, os, subprocess, sys, threading, time, numpy as np
 from concurrent.futures import ProcessPoolExecutor
 import render as V
@@ -41,13 +41,14 @@ def sound(C):
     T = lambda d: np.arange(int(d * R)) / R; hz = lambda m: 440 * 2 ** ((m - 69) / 12)
     def pluck(m, d=.42, h=.35): x = T(d); f = hz(m); return (np.sin(2 * np.pi * f * x) + h * np.sin(2 * np.pi * 4 * f * x) * np.exp(-x * 26)) * np.exp(-x * 10) * np.minimum(1, x * 700)
     def slide(a, b, d): x = T(d); f = a * (b / a) ** (x / d); return np.sin(2 * np.pi * np.cumsum(f) / R) * np.sin(np.pi * np.minimum(1, x / d)) ** .6
+    def babble(m): x = T(.07); f = hz(m) * (1 + .05 * np.sin(2 * np.pi * 14 * x)); return np.tanh(3 * np.sin(2 * np.pi * f * x)) * (.6 + .4 * np.sin(2 * np.pi * 3 * f * x)) * np.sin(np.pi * x / .07) ** .5
     kick = lambda: np.sin(2 * np.pi * (46 * T(.22) + 5.2 * (1 - np.exp(-T(.22) * 34)))) * np.exp(-T(.22) * 15)
     hat = lambda: np.diff(rnd.standard_normal(int(.05 * R) + 1)) * np.exp(-T(.05) * 95)
     bass = lambda m, d: (lambda x, f: (np.sin(2 * np.pi * f * x) + .3 * np.sin(4 * np.pi * f * x)) * np.minimum(1, x * 200) * np.minimum(1, (d - x) * 60))(T(d), hz(m))
     # the beat: 120 to the minute under everything, a tiptoe line while one dragoon looks for its way
     beat = .5; roots = [45, 45, 41, 43]; t = 0.; i = 0
-    while t < C['C0']:
-        A = t < C['A1']; bar = i // 8 % 4; r = roots[bar]
+    while t < C['C']:
+        A = C['A'][0] <= t < C['A'][1]; bar = i // 8 % 4; r = roots[bar]
         if i % 2 == 0: put(t, kick(), .30 if A else .42)
         if i % 2 or not A: put(t, hat(), .035)
         if A:
@@ -63,20 +64,24 @@ def sound(C):
             if t - last.get(lane, -1) < .035: continue
             last[lane] = t; put(t, pluck(note(k * 14 // 96, BASE[lane]), .36), .17, PAN[lane])
         elif kind == 'again': put(t, pluck(45, .09, .8), .07)
+        elif kind == 'click': [put(t + d, np.diff(rnd.standard_normal(int(.012 * R) + 1)) * np.exp(-T(.012) * 420), v) for d, v in ((0, .16), (.035, .10))]
+        elif kind == 'say': [put(t + .075 * j, babble(m), .16, PAN[lane] * .6) for j, m in enumerate(rnd.permutation([64, 69, 72, 76])[:3] + (5 if lane == 'flow' else -3))]
+        elif kind == 'slap': put(t, slide(180, 760, .11), .2); put(t + .1, pluck(81, .16), .13); put(t + .1, hat(), .10)
+        elif kind == 'snore': put(t, slide(95, 62, .5) * (1 + .7 * np.sign(np.sin(2 * np.pi * 27 * T(.5)))), .13, .3); put(t + .58, slide(700, 980, .3), .03, .3)
         elif kind == 'all': [put(t + .08 * j, pluck(m, .9), .34, PAN[lane] * .5) for j, m in enumerate(dict(flow=(72, 76, 79, 84), stuck=(69, 72, 76), one=(64, 60, 57))[lane])]
         elif kind == 'result': [put(t + .22 * j, pluck(m, .8), .3) for j, m in enumerate((57, 60, 64))]; [put(t + 1.25, pluck(m, 1.6), .2) for m in (57, 64, 69, 73)]
     # the dragoons' own answers, on the computer that has them (see sfx.py)
     import sfx
     if os.path.exists(sfx.S % 'yes00'):
-        go = [c[0] for c in C['cues'] if c[1] == 'go']; again = [c[0] for c in C['cues'] if c[1] == 'again'][:3]
-        for q, t in [('yes04', go[0]), ('yes00', go[1])] + [('yes%02d' % (j + 1), t) for j, t in enumerate(again)]: put(t, sfx.clip(q)[:int(1.1 * R)], .06)
+        go = [c[0] for c in C['cues'] if c[1] == 'go' and c[2] == 'all']; again = [c[0] for c in C['cues'] if c[1] == 'again'][:3]
+        for q, t in list(zip(('yes04', 'yes00'), go)) + [('yes%02d' % (j + 1), t) for j, t in enumerate(again)]: put(t, sfx.clip(q)[:int(1.1 * R)], .06)
     fade = int(.5 * R); mix[-fade:] *= np.linspace(1, 0, fade)[:, None]; mix = np.tanh(mix * 1.15)
     subprocess.run(['ffmpeg', '-v', 'error', '-y', '-f', 'f32le', '-ar', str(R), '-ac', '2', '-i', '-', '-af', 'loudnorm=I=-15:TP=-1.5:LRA=11', '-ar', str(R), '-c:a', 'pcm_s16le', D + '/shorts.wav'], input=mix.astype('<f4').tobytes(), check=True)
 def video():
     from playwright.sync_api import sync_playwright
     t = time.time(); c = codec()
     with sync_playwright() as p: b, g, n = page(p); C = g.evaluate('cues()'); b.close()
-    print('game pictures' if n['game'] else 'no game pictures in bench-out/video/shot: only the explaining page\'s dragoons', '%.1f s' % n['end'], c[1], flush=True)
+    print('game pictures' if n['game'] else 'NO GAME PICTURES in bench-out/video/shot: the first part is missing (run shot.py)', '%.1f s' % n['end'], c[1], flush=True)
     sound(C); m = JOBS * 3; e = int(n['end'] * FPS); cut = [e * i // m for i in range(m + 1)]
     with ProcessPoolExecutor(JOBS) as ex: P = list(ex.map(part, [(i, cut[i], cut[i + 1], c) for i in range(m)]))
     open(D + '/shorts.txt', 'w').write(''.join("file '%s'\n" % os.path.basename(q) for q in P))
