@@ -1,0 +1,135 @@
+<!DOCTYPE html>
+<html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>스캐럽 대 일꾼</title>
+<meta name="claude:search" content="스타크래프트 스캐럽과 도망가는 일꾼이 네 라운드에 걸쳐 서로를 이겨 가는 한국어 애니메이션 설명. 라운드마다 이론 공식과 실제로 계산한 생존율을 나란히 보여 주고, 마지막에는 슬라이더로 스캐럽을 직접 개조한다. 주황색 땅 위의 만화풍 그림. 추적과 회피, 살인 운전사 문제, pursuit evasion explainer.">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Jua&family=Gowun+Dodum&display=swap">
+<style>
+:root{color-scheme:light}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:#fff3df;color:#33131c;font:17px/1.65 "Gowun Dodum","Apple SD Gothic Neo","Malgun Gothic",sans-serif;overflow-x:clip}
+h1,h2,h3,button,#say,.eq,.big,b,label{font-family:Jua,"Apple SD Gothic Neo","Malgun Gothic",sans-serif;font-weight:400}
+#top{background:#e2814d}header{padding:14px 16px 6px;text-align:center;min-height:112px;display:grid;align-content:center}
+h1{margin:0;font-size:17px}#say{margin:0;font-size:clamp(23px,4.2vw,36px);line-height:1.2;word-break:keep-all;text-wrap:balance}
+canvas{display:block;width:100%;height:clamp(300px,48vh,500px)}
+nav{background:#33131c;padding:10px 16px;display:flex;flex-wrap:wrap;gap:8px;justify-content:center}
+button{font-size:17px;min-height:44px;padding:4px 15px;border:0;border-radius:12px;background:#633041;color:#fff;cursor:pointer}
+button:hover{background:#7d4054}button:focus-visible,input:focus-visible{outline:3px solid #137a7f;outline-offset:3px}
+button[aria-current=true]{background:#ffd23f;color:#33131c}#play{background:#fff;color:#33131c;min-width:84px}
+main{max-width:980px;margin:auto;padding:26px 16px 40px}
+h2{font-size:27px;line-height:1.2;margin:0 0 14px;word-break:keep-all}h3{margin:0 0 6px;font-size:20px}
+p{margin:0 0 12px;word-break:keep-all;max-width:66ch}
+.two{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,330px),1fr));gap:16px}
+.two section{border-radius:16px;padding:18px}.th{background:#33131c;color:#fff}.re{background:#f6d5ae}
+.eq{font-size:clamp(18px,2.8vw,22px);line-height:1.6;color:#ffd23f;margin:0 0 10px}.big{font-size:46px;line-height:1.1;margin:0 0 6px;color:#a13124}.th p:last-child,.re p:last-child{margin:0}
+#lab{display:grid;gap:14px;margin:0 0 18px}label{display:grid;gap:4px;font-size:18px}input{width:100%;height:44px;accent-color:#a13124}
+footer{border-top:2px solid #e2814d;margin-top:24px;padding-top:14px;font-size:15px}
+</style></head><body>
+<div id="top"><header><h1 id="name">1라운드</h1><p id="say">스캐럽이 일꾼을 쫓습니다</p></header>
+<canvas id="cv" role="img" aria-label="스캐럽과 일꾼의 추격 애니메이션"></canvas>
+<nav><button id="play">멈춤</button><span id="tabs" style="display:contents"></span><button id="spd">빠르게</button></nav></div>
+<main><h2 id="ttl"></h2>
+<div id="lab" hidden><label for="rr"><span id="rl"></span><input id="rr" type="range" min="150" max="1200" step="10" value="800"></label><label for="bl"><span id="bt"></span><input id="bl" type="range" min="16" max="45" step="1" value="23"></label></div>
+<div class="two"><section class="th"><h3>이론</h3><div class="eq" id="eq"></div><div id="tht"></div></section><section class="re"><h3>실제로 계산해 보면</h3><div class="big" id="big"></div><div id="ret"></div></section></div>
+<footer>1라운드의 스캐럽은 게임을 재현한 엔진(OpenBW)의 규칙 그대로입니다. 2라운드부터는 지어낸 개조판입니다. 벽과 미네랄이 없는 평지에서 계산한 모형이고, 실제 게임에서 쏴 본 결과가 아닙니다. 생존은 30초를 버틴 것을 말합니다.</footer></main>
+<script>
+// Chase model. Rules and constants from the engine source; flat ground, nothing in the way.
+const VS=16,VP=4.92,TICK=9,LOOK=120,NEAR=256,LIFE=720;
+// px between the two collision boxes (scarab 5x5, probe 23x23)
+const gap=(s,w)=>{const x=Math.max(0,Math.abs(s.x-w.x)-13),y=Math.max(0,Math.abs(s.y-w.y)-13);return Math.hypot(x,y)};
+function lead(s,w){ // the engine's guess
+  let dx=Math.abs(w.x-s.x),dy=Math.abs(w.y-s.y);if(dx<dy)[dx,dy]=[dy,dx];
+  const d=dx/4<dy?dx+dy*3/8+dy*3/64+dy*3/256:dx;const t=Math.floor(d/(2*VS));
+  return{x:w.x+w.vx*t,y:w.y+w.vy*t,t}}
+function meet(s,w){ // where both arrive together: |r+vt| = VS*t
+  const rx=w.x-s.x,ry=w.y-s.y,b=rx*w.vx+ry*w.vy,a=VS*VS-w.vx**2-w.vy**2,t=(b+Math.sqrt(b*b+a*(rx*rx+ry*ry)))/a;
+  return{x:w.x+w.vx*t,y:w.y+w.vy*t,t}}
+// worker(f) -> {x,y,vx,vy}; fix: {eye:look every frame, eq:solve the meeting point, unlock:re-aim when it stops}
+function chase(start,worker,fix={},phase=0,max=LIFE){
+  let s={...start},aim=null,lock=LOOK;const log=[];let w=worker(0);aim={x:w.x,y:w.y,t:0};
+  for(let f=0;f<max;f++){w=worker(f);if(lock)lock--;const look=fix.eye||(f+phase)%TICK===0;
+    if(look){const mov=w.vx||w.vy;
+      if(mov&&gap(s,w)<=NEAR)aim=(fix.eq?meet:lead)(s,w);
+      else if(lock===0||fix.unlock){if(aim.x!==w.x||aim.y!==w.y){aim={x:w.x,y:w.y,t:0};lock=LOOK}}
+      if(gap(s,w)<=10){log.push({s:{...s},w,aim,look,hit:true});return{log,hit:f}}}
+    log.push({s:{...s},w,aim,look});
+    const dx=aim.x-s.x,dy=aim.y-s.y,d=Math.hypot(dx,dy);if(d<=VS){s={x:aim.x,y:aim.y}}else s={x:s.x+dx/d*VS,y:s.y+dy/d*VS}}
+  return{log,hit:-1}}
+
+{
+const $=i=>document.getElementById(i),cv=$('cv'),g=cv.getContext('2d'),INK='#33131c',YEL='#ffd23f';
+const crit=l=>{const m=VP/VS;return l/(Math.sqrt(1-m*m)+m*Math.asin(m)-1)};
+const wrap=a=>Math.atan2(Math.sin(a),Math.cos(a));
+// Looks every frame, turns at most VS/R a frame. The worker steps aside when it comes within trig.
+function duel(o,keep){const {R,d,b,trig,delay=0,l=23,max=LIFE}=o;let s={x:Math.cos(b)*d,y:Math.sin(b)*d},w={x:0,y:0,vx:0,vy:0},h=b+Math.PI,side=0;const q=[],log=[];
+ for(let f=0;f<max;f++){if(keep)log.push({s:{...s},w:{...w},h,dodge:!!side});if(gap(s,w)<=l-13)return{hit:f,log};
+  const e=wrap(Math.atan2(w.y-s.y,w.x-s.x)-h),m=VS/R;h+=Math.max(-m,Math.min(m,e));
+  q.push({x:s.x,y:s.y,h});const v=q[Math.max(0,q.length-1-delay)],D=Math.hypot(w.x-v.x,w.y-v.y),off=wrap(Math.atan2(w.y-v.y,w.x-v.x)-v.h);
+  let dir=null;if(Math.abs(off)>1.57||D>trig)side=0;else{if(!side)side=off>=0?1:-1;dir=v.h+side*1.309}
+  w.vx=dir==null?0:Math.cos(dir)*VP;w.vy=dir==null?0:Math.sin(dir)*VP;
+  for(let i=0;i<3;i++){s.x+=Math.cos(h)*VS/3;s.y+=Math.sin(h)*VS/3;w.x+=w.vx/3;w.y+=w.vy/3;if(i<2&&gap(s,w)<=l-13)return{hit:f,log}}}
+ return{hit:-1,log}}
+let z=1;const rnd=()=>(z=(z*1103515245+12345)&0x7fffffff,(z>>8)/0x7fffff);
+const surv=(o,n)=>{z=11;let s=0;for(let i=0;i<n;i++)if(duel({...o,d:80+rnd()*176,b:rnd()*6.283}).hit<0)s++;return Math.round(s/n*100)};
+const RAD=72,circ=a0=>f=>{const a=a0+f*VP/RAD;return{x:RAD*(Math.sin(a)-Math.sin(a0)),y:-RAD*(Math.cos(a)-Math.cos(a0)),vx:Math.cos(a)*VP,vy:Math.sin(a)*VP}};
+const old=(fix,b)=>{const r=chase({x:Math.cos(b)*220,y:Math.sin(b)*220},circ(b+Math.PI),fix,0,LIFE);let h=b+Math.PI;r.log=r.log.map((e,i)=>{const n=r.log[i+1]||e;if(Math.hypot(n.s.x-e.s.x,n.s.y-e.s.y)>1)h=Math.atan2(n.s.y-e.s.y,n.s.x-e.s.x);return{...e,h}});return r};
+const S=[
+{tab:'1라운드',name:'1라운드: 깜빡이 스캐럽',ttl:'일꾼의 답: 멈추지 말고, 둥글게 돈다',ms:75,run:old({},Math.PI),blink:1,stop:210,win:'일꾼 승',
+ say:f=>f<20?'9프레임에 한 번만 보는 원작 스캐럽':f<110?'일꾼은 둥글게 돕니다':'한 바퀴를 돌아도, 거리는 그대로입니다',
+ eq:'9 × 4.92 − 4.92 = 39.4 &gt; 23',th:'<p>스캐럽이 눈을 감은 9프레임 동안 일꾼은 44.3픽셀을 갑니다. 유령은 4.9픽셀 앞에만 있습니다.</p><p>남는 거리 39.4가 폭발 거리 23보다 크니, <b>계속 달리기만 하면</b> 안 터집니다.</p>',
+ big:'97% 생존',re:'<p>게임에는 원으로 돌라는 명령이 없으니, 여러 번 클릭해서 다각형으로 돌아야 합니다.</p><p>한 바퀴에 <b>6번</b> 클릭하면 94%, 12번이면 98%입니다. 4번만 클릭해 네모로 돌면 크기에 따라 0~77%로 들쭉날쭉합니다. 급한 모퉁이에서 거리가 줄기 때문입니다.</p>'},
+{tab:'2라운드',name:'2라운드: 눈 뜬 스캐럽',ttl:'일꾼의 답: 없습니다. 달려서는 절대 못 피합니다',ms:110,run:old({eye:1,eq:1,unlock:1},Math.PI),stop:60,win:'스캐럽 승',
+ say:(f,h)=>h?'돌아도 소용없습니다':'이제 눈을 감지 않습니다',
+ eq:'잡히는 시간 ≤ 거리 ÷ (16 − 4.92)',th:'<p>매 순간 일꾼 쪽으로 가는 더 빠른 추격자는, 한 프레임마다 적어도 <b>11픽셀씩</b> 가까워집니다. 일꾼이 어떻게 움직여도 그렇습니다.</p><p>8칸(256픽셀) 밖에서 쏴도 24프레임, 약 1초면 끝입니다.</p>',
+ big:'0% 생존',re:'<p>직진, 원 돌기, 옆으로 꺾기까지 전부 0%였습니다.</p><p>너무 세면 게임이 재미없습니다. 그래서 <b>약점을 하나</b> 줍니다. 진짜 미사일처럼, 급하게 못 돕니다.</p>'},
+{tab:'3라운드',name:'3라운드: 급하게 못 도는 스캐럽',ttl:'일꾼의 답: 기다렸다가, 마지막에 옆으로 꺾는다',ms:55,run:duel({R:800,d:250,b:2.7,trig:150},1),stop:560,win:'일꾼 승',follow:1,
+ say:(f,h,e)=>e.far>420?'크게 돌아서 다시 옵니다':e.dodge?'지금! 옆으로!':e.back?'지나쳤습니다. 바로 못 돕니다':'기다립니다…',
+ eq:'일꾼이 피하는 조건: 회전 반지름 &gt; 약 480',th:'<p>스캐럽의 회전 반지름을 800픽셀로 했습니다. 바로 옆으로 피한 일꾼을 따라 꺾지 못합니다.</p><p>경계는 <b>폭발 거리 ÷ (√(1−k²) + k·asin k − 1)</b>입니다. k는 일꾼 속도 ÷ 스캐럽 속도, 약 0.31입니다. 미사일 회피를 연구한 수학자 아이작스의 "살인 운전사 문제"에서 나온 공식입니다.</p>',
+ big:'',re:''},
+{tab:'4라운드',name:'4라운드: 더 잘 도는 스캐럽',ttl:'일꾼의 답: 이번엔 정말 없습니다',ms:85,run:duel({R:400,d:250,b:2.7,trig:150},1),stop:200,win:'스캐럽 승',follow:1,
+ say:(f,h,e)=>h?'똑같이 꺾었는데, 맞았습니다':e.dodge?'같은 자리에서, 똑같이 꺾습니다':'회전 반지름을 800에서 400으로 줄였습니다',
+ eq:'400 &lt; 480 → 스캐럽이 이긴다',th:'<p>반지름이 경계보다 작아지면, 일꾼이 <b>아무리 잘 피해도</b> 결국 잡힙니다. 재주의 문제가 아니라 숫자의 문제입니다.</p><p>그래서 이 싸움은 끝없이 이어지지 않습니다. 숫자 하나가 승패를 정합니다.</p>',
+ big:'',re:''},
+{tab:'직접 개조',name:'직접 개조하기',ttl:'스캐럽을 고쳐서, 승패가 뒤집히는 곳을 찾아보세요',ms:45,run:null,stop:560,follow:1,lab:1,
+ say:(f,h,e)=>h?'펑! 스캐럽이 잡았습니다':e.far>420?'크게 돌아서 다시 옵니다':e.dodge?'옆으로!':'기다립니다…'}];
+S[2].big=surv({R:800,trig:150},300)+'% 생존';
+{const a=surv({R:800,trig:150},300),b=surv({R:800,trig:150,delay:6},300),c=surv({R:800,trig:240,delay:6},300);S[2].re=`<p>150픽셀까지 끌어들였다가, 스캐럽 진행 방향에서 <b>75도 옆으로</b> 꺾었을 때입니다.</p><p>그런데 사람은 반응이 늦습니다. 0.25초 늦으면 ${a}%가 <b>${b}%</b>로 떨어집니다. 대신 더 일찍, 240픽셀(7칸 반)에서 꺾으면 <b>${c}%</b>로 돌아옵니다.</p>`}
+S[3].big=Math.max(...[80,120,150,200,260].map(t=>surv({R:400,trig:t},150)))+'% 생존';S[3].re='<p>꺾는 거리를 80부터 260픽셀까지 바꿔 봐도 결과가 같습니다.</p><p>반지름을 조금씩 키워 보면 480에서는 거의 다 잡히고, 560에서는 절반 넘게 살아남습니다. <b>이론이 말한 자리에서</b> 승패가 뒤집힙니다.</p>';
+let k=0,t=0,ft=0,playing=!matchMedia('(prefers-reduced-motion:reduce)').matches,fast=1,last=0,said='',boom=0;
+$('tabs').innerHTML=S.map((s,i)=>`<button id="tab${i}">${s.tab}</button>`).join('');
+const card=s=>{$('eq').innerHTML=s.eq;$('tht').innerHTML=s.th;$('big').textContent=s.big;$('ret').innerHTML=s.re};
+let tm=0;function lab(){const R=+$('rr').value,l=+$('bl').value,c=Math.round(crit(l)),s=S[4],win=R>c;$('rl').textContent=`회전 반지름 ${R}픽셀 (클수록 못 돕니다)`;$('bt').textContent=`폭발 거리 ${l}픽셀 (원작은 약 23)`;
+ let best=[-1,0];for(const tr of [110,150,200,260]){const p=surv({R,l,trig:tr},60);if(p>best[0])best=[p,tr]}
+ s.run=duel({R,l,d:250,b:2.7,trig:best[1]},1);s.eq=`승패가 갈리는 반지름 ≈ ${c}<br>${R} ${win?'&gt;':'&lt;'} ${c} → ${win?'일꾼이 피할 수 있다':'스캐럽이 이긴다'}`;s.th='<p>폭발 거리를 키우면 경계도 같은 비율로 커집니다.</p>';s.big=best[0]+'% 생존';s.re=`<p>일꾼이 네 가지 거리에서 꺾어 보고, 가장 좋았던 결과입니다(각 60발).</p><p>경계 근처에서는 이론과 조금 어긋날 수 있습니다. 여기 일꾼은 완벽하지 않은 단순한 규칙으로 피합니다.</p>`;ft=0;boom=0;card(s)}
+const show=i=>{k=i;ft=0;boom=0;S.forEach((_,j)=>$('tab'+j).setAttribute('aria-current',j===i));const s=S[i];$('name').textContent=s.name;$('ttl').textContent=s.ttl;$('lab').hidden=!s.lab;$('lab').style.display=s.lab?'':'none';if(s.lab)lab();else card(s)};
+for(const i of ['rr','bl'])$(i).oninput=()=>{clearTimeout(tm);tm=setTimeout(()=>{lab();set(true)},60)};
+const set=p=>{playing=p;$('play').textContent=p?'멈춤':'재생'};
+S.forEach((_,i)=>$('tab'+i).onclick=()=>{show(i);set(true)});
+$('play').onclick=()=>{if(!playing&&boom>4200)show(k);set(!playing)};
+$('spd').onclick=()=>{fast=fast===1?2.5:1;$('spd').textContent=fast===1?'빠르게':'느리게'};
+const tx=(s,x,y,q,c=INK)=>{g.font=`${q}px Jua,"Malgun Gothic",sans-serif`;g.fillStyle=c;g.textAlign='center';g.textBaseline='middle';g.fillText(s,x,y)};
+const el=(x,y,a,b,c,r=0)=>{g.fillStyle=c;g.beginPath();g.ellipse(x,y,a,b,r,0,7);g.fill()};
+function probe(x,y,u,run,face){g.save();g.translate(x,y);el(0,u*.62,u*.6,u*.17,'#33131c44');if(run)g.translate(0,Math.sin(t/60)*u*.05);el(0,.08*u,u*.62,u*.44,'#c9962b');el(0,-.04*u,u*.58,u*.42,'#f6cf5e');el(-u*.2,-u*.24,u*.2,u*.09,'#fff0b5',-.3);el(face*u*.22,0,u*.2,u*.2,'#fff');el(face*u*.28,0,u*.11,u*.11,'#1b6fd0');g.restore()}
+function scarab(x,y,u,open,h){el(x,y+u*.3,u*.5,u*.15,'#33131c44');g.save();g.translate(x,y);g.rotate(h);if(Math.cos(h)<0)g.scale(1,-1);g.strokeStyle=INK;g.lineWidth=u*.08;g.lineCap='round';for(let i=-1;i<2;i++){const s=Math.sin(t/35+i*2)*u*.1;for(const m of [-1,1]){g.beginPath();g.moveTo(i*u*.22,m*u*.2);g.lineTo(i*u*.28+s*m,m*u*.42);g.stroke()}}
+ el(0,0,u*.5,u*.33,'#7b2fa0');el(-u*.1,-u*.13,u*.24,u*.09,'#b578d6',-.2);if(open){el(u*.26,-u*.03,u*.2,u*.2,'#fff');el(u*.32,-u*.03,u*.1,u*.1,INK)}else{g.strokeStyle='#fff';g.lineWidth=u*.07;g.beginPath();g.arc(u*.26,-u*.06,u*.14,.3,2.8);g.stroke()}g.restore()}
+let cam={x:0,y:0};
+function draw(){const w=cv.clientWidth,h=cv.clientHeight,q=devicePixelRatio||1;if(cv.width!==Math.round(w*q)||cv.height!==Math.round(h*q)){cv.width=Math.round(w*q);cv.height=Math.round(h*q)}
+ g.setTransform(q,0,0,q,0,0);g.fillStyle='#e2814d';g.fillRect(0,0,w,h);const s=S[k],L=s.run.log,hit=s.run.hit,F=Math.min(ft,L.length-1),i=Math.floor(F),a=L[i],b=L[Math.min(i+1,L.length-1)],r=F-i,m=(p,n)=>({x:p.x+(n.x-p.x)*r,y:p.y+(n.y-p.y)*r}),sc=m(a.s,b.s),wk=m(a.w,b.w),done=hit>=0&&F>=Math.min(hit,L.length-1);
+ const Z=s.follow?Math.min(w/560,h/330):Math.min(w/440,h/260);cam=s.follow?wk:{x:-25,y:72*(L[5].w.y>=0?1:-1)};
+ const X=v=>w/2+(v-cam.x)*Z,Y=v=>h/2+(v-cam.y)*Z,u=30*Z*(s.follow?1.25:1);
+ for(let gx=Math.floor((cam.x-w/2/Z)/50)-1;gx<(cam.x+w/2/Z)/50+1;gx++)for(let gy=Math.floor((cam.y-h/2/Z)/50)-1;gy<(cam.y+h/2/Z)/50+1;gy++){const v=Math.abs(Math.sin(gx*12.9+gy*78.2)*43758)%1;el(X(gx*50+v*34),Y(gy*50+v*v*40),(2+v*5)*Z*.8,(1+v*2)*Z*.8,v>.5?'#cf6d3b':'#ee9a68')}
+ const trail=(key,c,n)=>{g.lineJoin=g.lineCap='round';g.strokeStyle=c;g.lineWidth=Math.max(3,5*Z);g.beginPath();for(let j=Math.max(0,i-n);j<=i;j++)g.lineTo(X(L[j][key].x),Y(L[j][key].y));const e=key==='s'?sc:wk;g.lineTo(X(e.x),Y(e.y));g.stroke()};
+ trail('w','#ffe79a',130);trail('s','#7b2fa088',s.follow?160:60);
+ const D=Math.hypot(sc.x-wk.x,sc.y-wk.y),back=Math.abs(wrap(Math.atan2(wk.y-sc.y,wk.x-sc.x)-a.h))>1.57,info={far:D,dodge:a.dodge,back};
+ if(done){const p=Math.min(1,boom/600),x=X(wk.x),y=Y(wk.y);for(let j=0;j<12;j++){const d=u*(.5+p*1.8)*(j%2?1:.7);el(x+Math.cos(j*.5236)*d,y+Math.sin(j*.5236)*d*.8,u*.32*(1-p*.5),u*.32*(1-p*.5),j%2?YEL:'#fff')}tx('펑!',x,y,u*(.8+p*.5))}
+ else{probe(X(wk.x),Y(wk.y),u,a.w.vx||a.w.vy,a.w.vx<0?-1:1);if(a.dodge&&s.follow)tx('휙!',X(wk.x),Y(wk.y)-u*1.05,u*.6,'#fff');
+  let e=i;while(s.blink&&e&&!L[e].look)e--;const x=X(sc.x),y=Y(sc.y),dh=wrap(b.h-a.h);
+  if(x>14&&x<w-14&&y>14&&y<h-14)scarab(x,y,u*.85,!s.blink||F-e<2,a.h+dh*r);
+  else{const an=Math.atan2(y-h/2,x-w/2),f=Math.min((w/2-46)/Math.abs(Math.cos(an)||1e-6),(h/2-40)/Math.abs(Math.sin(an)||1e-6)),px=w/2+Math.cos(an)*f,py=h/2+Math.sin(an)*f;el(px,py,30,30,INK);scarab(px,py,34,true,a.h);g.save();g.translate(px+Math.cos(an)*36,py+Math.sin(an)*36);g.rotate(an);g.fillStyle=INK;g.beginPath();g.moveTo(9,0);g.lineTo(-5,8);g.lineTo(-5,-8);g.fill();g.restore()}}
+ const end=done||ft>=s.stop,win=s.lab?(hit>=0?'스캐럽 승':hit<0&&ft>=s.stop?'일꾼 승':''):s.win;
+ if(end&&win&&boom>500){const c=win==='일꾼 승';g.save();g.translate(w/2,h*.17);g.rotate(-.05);g.font='34px Jua,sans-serif';const ww=g.measureText(win).width+44;g.fillStyle=c?YEL:'#7b2fa0';g.beginPath();g.roundRect(-ww/2,-30,ww,60,14);g.fill();tx(win,0,2,34,c?INK:'#fff');g.restore()}
+ const x=s.say(ft,done,info);if(x!==said){said=x;$('say').textContent=x}return{end,D}}
+let st={end:false,D:0};
+function tick(now){const dt=Math.min(60,now-last);last=now;if(playing){t+=dt;const s=S[k];if(st.end){boom+=dt*fast;if(boom>4300){if(k<S.length-1)show(k+1);else if(s.run.hit<0||boom>4300)set(false)}}else ft=Math.min(s.stop,ft+dt*fast/s.ms*(s.follow&&st.D>420?5:1))}st=draw();requestAnimationFrame(tick)}
+show(0);set(playing);window.__S=S;window.__seek=(i,f,b=0)=>{show(i);ft=f;boom=b;set(false);st=draw()};window.__surv=surv;requestAnimationFrame(tick);
+}
+</script></body></html>

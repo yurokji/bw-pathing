@@ -1,0 +1,3 @@
+const {chase,VP}=require('./model.js');let z=1;const R=()=>(z=(z*1103515245+12345)&0x7fffffff,(z>>8)/0x7fffff);
+for(const rad of [64,96])for(const n of [4,6,8,12,16,24]){let s=0;z=7;const side=2*rad*Math.sin(Math.PI/n);for(let i=0;i<1500;i++){const b=R()*6.283,d=80+R()*176,P=[];let x=0,y=0,a=b+Math.PI,run=0;for(let f=0;f<720;f++){if(run>=side){run-=side;a+=2*Math.PI/n}const vx=Math.cos(a)*VP,vy=Math.sin(a)*VP;P.push({x,y,vx,vy});x+=vx;y+=vy;run+=VP}
+if(chase({x:Math.cos(b)*d,y:Math.sin(b)*d},f=>P[f],{},Math.floor(R()*9)).hit<0)s++}console.log('radius',rad,'clicks per lap',n,'survive',(s/15).toFixed(0)+'%')}
