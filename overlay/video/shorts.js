@@ -91,8 +91,8 @@ const sceneG=s=>{const f=Math.max(0,(s-GLEAD)*SG),c=camOf(CAMG,f);['one','stuck'
 
 // ---- A: one dragoon in two worlds
 // what it says, and what one says watching it: [frame, seconds, words]
-const SAY={one:[[105,.8,'어?'],[262,.6,'저긴가?'],[352,.7,'막혔네'],[590,.8,'이쪽!'],[874,.8,'아니네'],[1110,1,'또 막혔어!']],flow:[[18,.7,'출발~'],[250,.9,'룰루~'],[540,.8,'나간다!'],[FA-34,9,'도착!']]};
-const HA={one:[[455,1.2,'어디 가ㅋㅋㅋ'],[950,1.1,'바보ㅋㅋㅋ'],[FA,9,'아직도 여기ㅋㅋ']],flow:[[760,1.4,'쪼르르~'],[FA-20,9,'와~!!']]};
+const SAY={one:[[105,.8,'어?'],[262,.6,'저긴가?'],[352,.7,'막혔네'],[640,.8,'이쪽!'],[874,.8,'아니네'],[1165,.9,'또 막혔어!']],flow:[[18,.7,'출발~'],[250,.9,'룰루~'],[540,.8,'나간다!'],[FA-34,9,'도착!']]};
+const HA={one:[[455,1.2,'어디 가ㅋㅋㅋ'],[1000,1.1,'바보ㅋㅋㅋ'],[FA,9,'아직도 여기ㅋㅋ']],flow:[[760,1.4,'쪼르르~'],[FA-20,9,'와~!!']]};
 const fA=s=>{const f=Math.max(0,s-A0)*SA;return f<FA?f:FA+(f-FA)*.06};
 // the camera follows the middle of its way, not every step, but never lets it near the edge
 const follow=(L,w,h,who=PICK)=>{const t=L.t,n=2300,X=new Float32Array(n),Y=new Float32Array(n),blur=(A,r)=>{const S=new Float64Array(n+1);for(let i=0;i<n;i++)S[i+1]=S[i]+A[i];return A.map((_,i)=>{const a=Math.max(0,i-r),b=Math.min(n,i+r+1);return(S[b]-S[a])/(b-a)})};let P=[];for(let f=0;f<n;f++){P.push(at(t,who,f));[X[f],Y[f]]=P[f]}
