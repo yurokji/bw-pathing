@@ -32,3 +32,21 @@ cd overlay/video && python voice.py && python sfx.py && python render.py video &
 **목소리 바꾸기:** 한 줄씩 녹음해 `own/<id>.wav`로 넣으면(id는 `script.md`에 있습니다) 그 줄은 녹음을 씁니다. 길이가 달라져도 화면과 자막이 맞춰집니다. 넣은 뒤 `python voice.py && python sfx.py && python render.py video`를 실행합니다.
 
 수치의 출처는 `docs/superpowers/specs/2026-12-20-flow-follow-design.md`와 `overlay/bench-out/explain/`의 기록입니다.
+
+## 숏츠 "길 막힌 36번 드라군" (1080×1920, 60fps, 약 57초)
+
+본편에 없던, 처음부터 끝까지 자르지 않은 길찾기입니다. 설명 페이지(`overlay/explain/`)의 드라군과 기록을 그대로 씁니다.
+
+| 파일 | 하는 일 |
+|---|---|
+| `shorts.js`, `shorts.html` | 시각 `t`의 화면을 그리는 `render(t)`. 36번 비교(8배속), 96기 전부(세 기록, 4배속 고정, 무편집), 결과 순서입니다. |
+| `shorts.py` | `stills [초..]`는 정지 화면, `video`는 `bench-out/video/shorts.mp4`. 소리는 기록에 맞춰 합성합니다(도착 한 기가 음 하나). |
+
+```
+cd overlay/video && python shorts.py video
+```
+
+- `bench-out/explain/`의 JSON 세 개(`flow`, `orig-one`, `orig-stuck`)가 필요합니다.
+- `shot.py`가 만든 게임 그림(`bench-out/video/shot/`)이 있으면 창이 실제 게임 화면으로 바뀌었다가 돌아옵니다. 바뀌는 구간은 `shorts.js`의 `SKA`, `SKB`(프레임)입니다. 없으면 설명 페이지의 드라군만 나옵니다.
+- 대답 소리(`bench-out/video/dragoon-sfx/`)가 있으면 출발과 첫 재명령에 작게 깔립니다.
+- 36번은 한 번만 명령한 Original에서 가장 많이 되돌아선 드라군입니다. 목적지까지 남은 길이 60픽셀 넘게 다시 늘어난 횟수가 6번이고, Flow의 36번은 0번입니다. `stills`가 이 값을 함께 출력합니다.
