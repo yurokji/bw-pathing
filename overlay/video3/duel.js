@@ -1,7 +1,7 @@
 // A scarab that looks every frame but cannot turn faster than VS/R per frame, against a worker that reacts.
 const {gap,VP}=require('./model.js');
 const crit=(vs,l)=>{const m=VP/vs;return l/(Math.sqrt(1-m*m)+m*Math.asin(m)-1)};
-function duel(o){const {R,vs=16,d,b,plan,trig=0,ang=90,max=720,delay=0,lead=true}=o;let s={x:Math.cos(b)*d,y:Math.sin(b)*d},w={x:0,y:0,vx:0,vy:0},h=b+Math.PI,side=0,q=[];
+function duel(o){const {R,vs=16,d,b,plan,trig=0,ang=90,max=90,delay=0,lead=true}=o;let s={x:Math.cos(b)*d,y:Math.sin(b)*d},w={x:0,y:0,vx:0,vy:0},h=b+Math.PI,side=0,q=[];
  for(let f=0;f<max;f++){if(gap(s,w)<=10)return f;
   let tx=w.x,ty=w.y;if(lead){const t=Math.hypot(w.x-s.x,w.y-s.y)/vs;tx+=w.vx*t;ty+=w.vy*t}
   let e=Math.atan2(ty-s.y,tx-s.x)-h;e=Math.atan2(Math.sin(e),Math.cos(e));const m=R?vs/R:9;h+=Math.max(-m,Math.min(m,e));

@@ -1,7 +1,7 @@
 // A home base on flat ground: a nexus, a mineral line, a gas building and the
 // workers. The scarab's rules are the engine's (see model.js); way finding is
 // the shortest way round the buildings. node base.js prints the survival rates.
-const VS=16,VP=4.92,TICK=9,LOOK=120,NEAR=256,LIFE=720,KILL=40;
+const VS=16,VP=4.92,TICK=9,LOOK=15,NEAR=256,LIFE=90,KILL=40;
 const NEX={x:0,y:0,w:57,h:40},GAS={x:20,y:-215,w:49,h:33};
 const MIN=[[-196,-112],[-228,-80],[-196,-48],[-236,-16],[-204,16],[-236,48],[-196,80],[-220,112]].map(([x,y])=>({x,y,w:32,h:16}));
 const WALL=[NEX,GAS,...MIN];

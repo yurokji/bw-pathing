@@ -30,7 +30,7 @@ footer{border-top:2px solid #e2814d;margin-top:20px;padding-top:14px;font-size:1
 // A home base on flat ground: a nexus, a mineral line, a gas building and the
 // workers. The scarab's rules are the engine's (see model.js); way finding is
 // the shortest way round the buildings. node base.js prints the survival rates.
-const VS=16,VP=4.92,TICK=9,LOOK=120,NEAR=256,LIFE=720,KILL=40;
+const VS=16,VP=4.92,TICK=9,LOOK=15,NEAR=256,LIFE=90,KILL=40;
 const NEX={x:0,y:0,w:57,h:40},GAS={x:20,y:-215,w:49,h:33};
 const MIN=[[-196,-112],[-228,-80],[-196,-48],[-236,-16],[-204,16],[-236,48],[-196,80],[-220,112]].map(([x,y])=>({x,y,w:32,h:16}));
 const WALL=[NEX,GAS,...MIN];
@@ -77,8 +77,8 @@ const $=i=>document.getElementById(i),cv=$('cv'),g=cv.getContext('2d'),INK='#331
 const crew=s=>{let z=s;const R=()=>(z=(z*1103515245+12345)&0x7fffffff,(z>>8)/0x7fffff);return Array.from({length:16},(_,k)=>{const m=MIN[k%8],t=R();return{x:-68+(m.x+111)*t,y:m.y*(.4+.6*t),plan:mine(k)}})};
 const pack=(s,flee)=>{const W=crew(s);if(flee)W.forEach(w=>{const a=Math.atan2(w.y,w.x+121);w.plan=()=>({x:w.x+Math.cos(a)*400,y:w.y+Math.sin(a)*400})});return[{x:20,y:-140,plan:toGas()},...W]};
 const S=[
-{tab:'넥서스 돌기',name:'일꾼의 방법 1',ttl:'넥서스를 빙빙 돈다',ms:70,view:[20,0,560,330],stop:190,win:'일꾼 승',run:fight({start:{x:250,y:130},workers:[{x:104,y:0,plan:laps(12)}]}),
- say:f=>f<14?'원작 스캐럽이 쫓아옵니다':f<100?'넥서스를 빙빙 돕니다':'바로 뒤까지 오는데, 못 터집니다',
+{tab:'넥서스 돌기',name:'일꾼의 방법 1',ttl:'넥서스를 빙빙 돈다',ms:70,view:[20,0,560,330],stop:89,win:'일꾼 승',run:fight({start:{x:250,y:130},workers:[{x:104,y:0,plan:laps(12)}]}),
+ say:f=>f<14?'원작 스캐럽이 쫓아옵니다':f<50?'넥서스를 빙빙 돕니다':f<88?'바로 뒤까지 오는데, 못 터집니다':'3.8초가 지나, 스캐럽의 수명이 끝났습니다',
  eq:'눈을 감는 9프레임 × 일꾼 속도 4.92 = 44픽셀 도망',big:'약 80% 생존',txt:'<p>스캐럽은 9프레임에 한 번만 일꾼을 봅니다. 눈을 뜰 때마다 일꾼은 이미 폭발 거리 밖에 있습니다.</p><p>빈 땅에서 스캐럽 반대쪽으로 출발하면 98%였습니다. 그런데 출발 방향이 아무 쪽이면 빈 땅에서도 87%로 떨어집니다. <b>첫걸음을 어디로 떼느냐</b>가 중요합니다.</p>'},
 {tab:'눈 뜨기',name:'스캐럽의 업그레이드 1',ttl:'눈을 감지 않는다',ms:130,view:[60,20,460,300],stop:60,win:'스캐럽 승',run:fight({start:{x:250,y:130},workers:[{x:104,y:0,plan:laps(12)}],eye:1}),
  say:(f,d)=>d?'도는 걸로는 이제 안 됩니다':'매 순간 일꾼을 봅니다',

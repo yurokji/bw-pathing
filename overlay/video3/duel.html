@@ -30,10 +30,10 @@ footer{border-top:2px solid #e2814d;margin-top:24px;padding-top:14px;font-size:1
 <main><h2 id="ttl"></h2>
 <div id="lab" hidden><label for="rr"><span id="rl"></span><input id="rr" type="range" min="150" max="1200" step="10" value="800"></label><label for="bl"><span id="bt"></span><input id="bl" type="range" min="16" max="45" step="1" value="23"></label></div>
 <div class="two"><section class="th"><h3>이론</h3><div class="eq" id="eq"></div><div id="tht"></div></section><section class="re"><h3>실제로 계산해 보면</h3><div class="big" id="big"></div><div id="ret"></div></section></div>
-<footer>1라운드의 스캐럽은 게임을 재현한 엔진(OpenBW)의 규칙 그대로입니다. 2라운드부터는 지어낸 개조판입니다. 벽과 미네랄이 없는 평지에서 계산한 모형이고, 실제 게임에서 쏴 본 결과가 아닙니다. 생존은 30초를 버틴 것을 말합니다.</footer></main>
+<footer>1라운드의 스캐럽은 게임을 재현한 엔진(OpenBW)의 규칙 그대로입니다. 2라운드부터는 지어낸 개조판입니다. 벽과 미네랄이 없는 평지에서 계산한 모형이고, 실제 게임에서 쏴 본 결과가 아닙니다. 생존은 스캐럽의 수명(90프레임, 약 3.8초)을 버틴 것을 말합니다.</footer></main>
 <script>
 // Chase model. Rules and constants from the engine source; flat ground, nothing in the way.
-const VS=16,VP=4.92,TICK=9,LOOK=120,NEAR=256,LIFE=720;
+const VS=16,VP=4.92,TICK=9,LOOK=15,NEAR=256,LIFE=90;
 // px between the two collision boxes (scarab 5x5, probe 23x23)
 const gap=(s,w)=>{const x=Math.max(0,Math.abs(s.x-w.x)-13),y=Math.max(0,Math.abs(s.y-w.y)-13);return Math.hypot(x,y)};
 function lead(s,w){ // the engine's guess
@@ -73,24 +73,24 @@ const surv=(o,n)=>{z=11;let s=0;for(let i=0;i<n;i++)if(duel({...o,d:80+rnd()*176
 const RAD=72,circ=a0=>f=>{const a=a0+f*VP/RAD;return{x:RAD*(Math.sin(a)-Math.sin(a0)),y:-RAD*(Math.cos(a)-Math.cos(a0)),vx:Math.cos(a)*VP,vy:Math.sin(a)*VP}};
 const old=(fix,b)=>{const r=chase({x:Math.cos(b)*220,y:Math.sin(b)*220},circ(b+Math.PI),fix,0,LIFE);let h=b+Math.PI;r.log=r.log.map((e,i)=>{const n=r.log[i+1]||e;if(Math.hypot(n.s.x-e.s.x,n.s.y-e.s.y)>1)h=Math.atan2(n.s.y-e.s.y,n.s.x-e.s.x);return{...e,h}});return r};
 const S=[
-{tab:'1라운드',name:'1라운드: 깜빡이 스캐럽',ttl:'일꾼의 답: 멈추지 말고, 둥글게 돈다',ms:75,run:old({},Math.PI),blink:1,stop:210,win:'일꾼 승',
- say:f=>f<20?'9프레임에 한 번만 보는 원작 스캐럽':f<110?'일꾼은 둥글게 돕니다':'한 바퀴를 돌아도, 거리는 그대로입니다',
+{tab:'1라운드',name:'1라운드: 깜빡이 스캐럽',ttl:'일꾼의 답: 멈추지 말고, 둥글게 돈다',ms:75,run:old({},Math.PI),blink:1,stop:89,win:'일꾼 승',
+ say:f=>f<20?'9프레임에 한 번만 보는 원작 스캐럽':f<60?'일꾼은 둥글게 돕니다':f<88?'한 바퀴를 돌아도, 거리는 그대로입니다':'스캐럽의 수명이 끝났습니다',
  eq:'9 × 4.92 − 4.92 = 39.4 &gt; 23',th:'<p>스캐럽이 눈을 감은 9프레임 동안 일꾼은 44.3픽셀을 갑니다. 유령은 4.9픽셀 앞에만 있습니다.</p><p>남는 거리 39.4가 폭발 거리 23보다 크니, <b>계속 달리기만 하면</b> 안 터집니다.</p>',
- big:'97% 생존',re:'<p>게임에는 원으로 돌라는 명령이 없으니, 여러 번 클릭해서 다각형으로 돌아야 합니다.</p><p>한 바퀴에 <b>6번</b> 클릭하면 94%, 12번이면 98%입니다. 4번만 클릭해 네모로 돌면 크기에 따라 0~77%로 들쭉날쭉합니다. 급한 모퉁이에서 거리가 줄기 때문입니다.</p>'},
+ big:'97% 생존',re:'<p>게임에는 원으로 돌라는 명령이 없으니, 여러 번 클릭해서 다각형으로 돌아야 합니다.</p><p>한 바퀴에 <b>6번</b> 클릭하면 94%, 12번이면 98%입니다. 4번만 클릭해 네모로 돌면 85%로 떨어집니다. 급한 모퉁이에서 거리가 줄기 때문입니다.</p>'},
 {tab:'2라운드',name:'2라운드: 눈 뜬 스캐럽',ttl:'일꾼의 답: 없습니다. 달려서는 절대 못 피합니다',ms:110,run:old({eye:1,eq:1,unlock:1},Math.PI),stop:60,win:'스캐럽 승',
  say:(f,h)=>h?'돌아도 소용없습니다':'이제 눈을 감지 않습니다',
  eq:'잡히는 시간 ≤ 거리 ÷ (16 − 4.92)',th:'<p>매 순간 일꾼 쪽으로 가는 더 빠른 추격자는, 한 프레임마다 적어도 <b>11픽셀씩</b> 가까워집니다. 일꾼이 어떻게 움직여도 그렇습니다.</p><p>8칸(256픽셀) 밖에서 쏴도 24프레임, 약 1초면 끝입니다.</p>',
  big:'0% 생존',re:'<p>직진, 원 돌기, 옆으로 꺾기까지 전부 0%였습니다.</p><p>너무 세면 게임이 재미없습니다. 그래서 <b>약점을 하나</b> 줍니다. 진짜 미사일처럼, 급하게 못 돕니다.</p>'},
-{tab:'3라운드',name:'3라운드: 급하게 못 도는 스캐럽',ttl:'일꾼의 답: 기다렸다가, 마지막에 옆으로 꺾는다',ms:55,run:duel({R:800,d:250,b:2.7,trig:150},1),stop:560,win:'일꾼 승',follow:1,
- say:(f,h,e)=>e.far>420?'크게 돌아서 다시 옵니다':e.dodge?'지금! 옆으로!':e.back?'지나쳤습니다. 바로 못 돕니다':'기다립니다…',
+{tab:'3라운드',name:'3라운드: 급하게 못 도는 스캐럽',ttl:'일꾼의 답: 기다렸다가, 마지막에 옆으로 꺾는다',ms:55,run:duel({R:800,d:250,b:2.7,trig:150},1),stop:89,win:'일꾼 승',follow:1,
+ say:(f,h,e)=>e.far>420?'돌아오기 전에 수명이 끝납니다':e.dodge?'지금! 옆으로!':e.back?'지나쳤습니다. 바로 못 돕니다':'기다립니다…',
  eq:'일꾼이 피하는 조건: 회전 반지름 &gt; 약 480',th:'<p>스캐럽의 회전 반지름을 800픽셀로 했습니다. 바로 옆으로 피한 일꾼을 따라 꺾지 못합니다.</p><p>경계는 <b>폭발 거리 ÷ (√(1−k²) + k·asin k − 1)</b>입니다. k는 일꾼 속도 ÷ 스캐럽 속도, 약 0.31입니다. 미사일 회피를 연구한 수학자 아이작스의 "살인 운전사 문제"에서 나온 공식입니다.</p>',
  big:'',re:''},
-{tab:'4라운드',name:'4라운드: 더 잘 도는 스캐럽',ttl:'일꾼의 답: 이번엔 정말 없습니다',ms:85,run:duel({R:400,d:250,b:2.7,trig:150},1),stop:200,win:'스캐럽 승',follow:1,
+{tab:'4라운드',name:'4라운드: 더 잘 도는 스캐럽',ttl:'일꾼의 답: 이번엔 정말 없습니다',ms:85,run:duel({R:400,d:250,b:2.7,trig:150},1),stop:89,win:'스캐럽 승',follow:1,
  say:(f,h,e)=>h?'똑같이 꺾었는데, 맞았습니다':e.dodge?'같은 자리에서, 똑같이 꺾습니다':'회전 반지름을 800에서 400으로 줄였습니다',
  eq:'400 &lt; 480 → 스캐럽이 이긴다',th:'<p>반지름이 경계보다 작아지면, 일꾼이 <b>아무리 잘 피해도</b> 결국 잡힙니다. 재주의 문제가 아니라 숫자의 문제입니다.</p><p>그래서 이 싸움은 끝없이 이어지지 않습니다. 숫자 하나가 승패를 정합니다.</p>',
  big:'',re:''},
-{tab:'직접 개조',name:'직접 개조하기',ttl:'스캐럽을 고쳐서, 승패가 뒤집히는 곳을 찾아보세요',ms:45,run:null,stop:560,follow:1,lab:1,
- say:(f,h,e)=>h?'펑! 스캐럽이 잡았습니다':e.far>420?'크게 돌아서 다시 옵니다':e.dodge?'옆으로!':'기다립니다…'}];
+{tab:'직접 개조',name:'직접 개조하기',ttl:'스캐럽을 고쳐서, 승패가 뒤집히는 곳을 찾아보세요',ms:45,run:null,stop:89,follow:1,lab:1,
+ say:(f,h,e)=>h?'펑! 스캐럽이 잡았습니다':e.far>420?'돌아오기 전에 수명이 끝납니다':e.dodge?'옆으로!':'기다립니다…'}];
 S[2].big=surv({R:800,trig:150},300)+'% 생존';
 {const a=surv({R:800,trig:150},300),b=surv({R:800,trig:150,delay:6},300),c=surv({R:800,trig:240,delay:6},300);S[2].re=`<p>150픽셀까지 끌어들였다가, 스캐럽 진행 방향에서 <b>75도 옆으로</b> 꺾었을 때입니다.</p><p>그런데 사람은 반응이 늦습니다. 0.25초 늦으면 ${a}%가 <b>${b}%</b>로 떨어집니다. 대신 더 일찍, 240픽셀(7칸 반)에서 꺾으면 <b>${c}%</b>로 돌아옵니다.</p>`}
 S[3].big=Math.max(...[80,120,150,200,260].map(t=>surv({R:400,trig:t},150)))+'% 생존';S[3].re='<p>꺾는 거리를 80부터 260픽셀까지 바꿔 봐도 결과가 같습니다.</p><p>반지름을 조금씩 키워 보면 480에서는 거의 다 잡히고, 560에서는 절반 넘게 살아남습니다. <b>이론이 말한 자리에서</b> 승패가 뒤집힙니다.</p>';

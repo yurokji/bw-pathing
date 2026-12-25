@@ -1,5 +1,5 @@
 // Chase model. Rules and constants from the engine source; flat ground, nothing in the way.
-const VS=16,VP=4.92,TICK=9,LOOK=120,NEAR=256,LIFE=720;
+const VS=16,VP=4.92,TICK=9,LOOK=15,NEAR=256,LIFE=90;
 // px between the two collision boxes (scarab 5x5, probe 23x23)
 const gap=(s,w)=>{const x=Math.max(0,Math.abs(s.x-w.x)-13),y=Math.max(0,Math.abs(s.y-w.y)-13);return Math.hypot(x,y)};
 function lead(s,w){ // the engine's guess

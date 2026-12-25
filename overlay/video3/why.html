@@ -33,7 +33,7 @@ footer{border-top:2px solid #e2814d;padding-top:14px;font-size:15px}
 <footer>추적 규칙과 상수는 게임을 재현한 엔진(OpenBW)의 코드에서, 속도와 몸 크기는 BWAPI의 표에서 가져왔습니다. 벽, 미네랄, 다른 유닛이 없는 평지 모형입니다. 실제 게임에서 쏴 본 결과가 아닙니다.</footer></main>
 <script>
 // Chase model. Rules and constants from the engine source; flat ground, nothing in the way.
-const VS=16,VP=4.92,TICK=9,LOOK=120,NEAR=256,LIFE=720;
+const VS=16,VP=4.92,TICK=9,LOOK=15,NEAR=256,LIFE=90;
 // px between the two collision boxes (scarab 5x5, probe 23x23)
 const gap=(s,w)=>{const x=Math.max(0,Math.abs(s.x-w.x)-13),y=Math.max(0,Math.abs(s.y-w.y)-13);return Math.hypot(x,y)};
 function lead(s,w){ // the engine's guess
@@ -66,25 +66,25 @@ const S=[
  say:e=>e.f<9?'하얀 유령은 스캐럽이 예측한 자리입니다':e.f<13?'스캐럽은 유령을 향해 달립니다':e.f<18?'일꾼이 꺾었습니다! 유령은 아직 모릅니다':'다시 봤습니다. 유령이 옮겨 갑니다',
  f:e=>row(`시간 = 거리 ÷ (스캐럽 속도 × 2) = <i>${Math.round(e.ld)}</i> ÷ 32 → <i>${e.lt}</i>프레임`,'소수점은 버립니다')+row(`유령 = 일꾼 위치 + 일꾼 속도 × 시간 = 일꾼 앞 <i>${n1(e.lt*VP)}</i>픽셀`,'일꾼은 한 프레임에 4.92픽셀, 스캐럽은 16픽셀을 갑니다'),
  txt:'<p>스캐럽은 "일꾼이 지금 방향으로 똑바로 간다"고 믿고 앞을 노립니다. 그 자리를 유령으로 그렸습니다.</p><p>속도에 2를 곱하기 때문에 시간은 실제의 절반으로 나옵니다. 그래서 유령은 <b>필요한 것보다 덜 앞</b>에 있습니다. 왜 2를 곱했는지는 코드에 적혀 있지 않습니다.</p>'},
-{tab:'눈 감기',name:'2. 진짜 범인',ttl:'9프레임에 한 번만 눈을 뜹니다',ms:125,hold:92,
+{tab:'눈 감기',name:'2. 진짜 범인',ttl:'9프레임에 한 번만 눈을 뜹니다',ms:125,hold:88,
  lanes:[chase({x:-230,y:0},straight,{},0)],cam:'worker',
- say:e=>e.f<14?'스캐럽은 9프레임에 한 번만 눈을 뜹니다':e.f<40?'유령에 도착하면, 다음에 눈 뜰 때까지 기다립니다':e.f<66?'그 사이 일꾼은 또 도망갑니다':'세 배 넘게 빠른데, 영원히 못 잡습니다',
+ say:e=>e.f<14?'스캐럽은 9프레임에 한 번만 눈을 뜹니다':e.f<40?'유령에 도착하면, 다음에 눈 뜰 때까지 기다립니다':e.f<66?'그 사이 일꾼은 또 도망갑니다':'세 배 넘게 빠른데, 수명이 다할 때까지 못 잡습니다',
  f:e=>row(`눈 감은 동안 일꾼이 가는 거리 = 9 × 4.92 = <i>44.3</i>픽셀`)+row(`따라붙은 뒤 눈 뜰 때마다 거리 = 44.3 − 유령까지 4.9 = <i>39.4</i>픽셀`,'몇 번을 되풀이해도 이 거리가 줄지 않습니다')+row(`터지려면 <i>23</i>픽셀 안이어야 합니다. 지금 <i>${n1(e.dist)}</i>픽셀`,'가로로 나란히 달릴 때의 중심 사이 거리. 몸 사이로는 10픽셀이고, 눈 뜬 순간에만 검사합니다'),
  txt:'<p>스캐럽은 일꾼보다 세 배 넘게 빠릅니다. 하지만 유령에 도착하면 할 일이 없어서 <b>서서 기다립니다.</b> 눈을 뜨면 일꾼은 이미 앞에 있고, 똑같은 일이 되풀이됩니다.</p>'},
-{tab:'멈춤',name:'3. 갑자기 멈추면',ttl:'멈춘 일꾼 옆에서, 5초 동안 멍하니 있습니다',ms:60,hold:133,
+{tab:'멈춤',name:'3. 갑자기 멈추면',ttl:'멈추면 맞습니다',ms:150,hold:34,
  lanes:[chase({x:0,y:-252},stopper,{},0)],cam:'fix',
- say:e=>e.f<8?'눈 뜬 직후에 일꾼이 멈췄습니다':e.hit?'5초 만에 다시 보고, 그제야 터집니다':e.f>=127?'5초가 지났습니다. 이제야 다시 봅니다':e.f<24?'스캐럽은 유령에게 달려갑니다':'일꾼이 바로 옆인데, 5초 동안 다시 안 봅니다',
- f:e=>row(`다시 보기까지 = 15 × 8 = 120프레임 ≈ <i>5초</i>`)+row(`남은 시간 <i>${Math.max(0,120-e.f)}</i>프레임 · 일꾼까지 <i>${n1(e.dist)}</i>픽셀`),
- txt:'<p>일꾼이 움직일 때는 9프레임마다 유령을 고칩니다. 그런데 멈춘 목표에는 다른 규칙을 씁니다. 목적지를 한 번 정하면 <b>약 5초 동안 바꾸지 않는</b> 규칙입니다. 모든 유닛이 함께 쓰는 규칙이라, 한 발짜리 스캐럽에게는 너무 깁니다.</p><p>이 일은 멀리서 쐈고 유령이 일꾼과 많이 떨어졌을 때만 생깁니다. 보통은 멈추면 그냥 맞습니다.</p>'},
-{tab:'해결',name:'4. 눈을 계속 뜨면',ttl:'해결은 세 줄입니다',ms:150,hold:74,
+ say:e=>e.f<8?'눈 뜬 직후에 일꾼이 멈췄습니다':e.hit?'다시 보는 순간, 터집니다':e.f<20?'스캐럽은 아직 유령에게 달려갑니다':'일꾼이 바로 옆인데, 잠깐 다시 안 봅니다',
+ f:e=>row('목적지를 정하면 15프레임 ≈ <i>0.6초</i> 동안 바꾸지 않습니다')+row(`일꾼까지 <i>${n1(e.dist)}</i>픽셀`),
+ txt:'<p>멈춘 목표에는 다른 규칙을 씁니다. 목적지를 한 번 정하면 0.6초쯤 그대로 갑니다. 그래서 잠깐 엉뚱한 곳에 서 있을 때도 있습니다.</p><p>하지만 일꾼이 계속 서 있으면 곧 다시 봅니다. 모형에서는 도망가다 멈춘 일꾼이 <b>전부 맞았습니다.</b></p>'},
+{tab:'해결',name:'4. 눈을 계속 뜨면',ttl:'해결은 자주 보는 것입니다',ms:150,hold:74,
  lanes:[chase({x:-230,y:0},straight,{},0),chase({x:-230,y:0},straight,ALL,0)],cam:'worker',
  say:e=>e.hit2?'눈을 뜨고 쫓으면, 1초도 안 돼 잡습니다':'위는 원작, 아래는 고친 스캐럽입니다',
- f:e=>row('① 매 프레임 봅니다: 9 → <i>1</i>','직진하는 일꾼은 이것만으로 잡힙니다')+row('② 만나는 시간을 제대로 풉니다: |거리 + 일꾼 속도 × t| = 16 × t','스캐럽과 일꾼이 같은 순간에 도착하는 t. 이차방정식 하나입니다')+row('③ 일꾼이 멈추면 바로 다시 봅니다: 5초 → <i>0</i>'),
+ f:e=>row('① 매 프레임 봅니다: 9 → <i>1</i>','직진하는 일꾼은 이것만으로 잡힙니다')+row('② 만나는 시간을 제대로 풉니다: |거리 + 일꾼 속도 × t| = 16 × t','스캐럽과 일꾼이 같은 순간에 도착하는 t. 이차방정식 하나입니다'),
  txt:'<p>가장 큰 효과는 ①입니다. 공식(②)만 고치면 직진하는 일꾼에게 71%만 맞고, ①만 고치면 100% 맞습니다. <b>똑똑한 예측보다 자주 보는 것</b>이 더 중요했습니다.</p><p>1편의 드라군과는 이유가 다릅니다. 드라군은 앞을 안 봐서 막혔고, 스캐럽은 <b>눈을 감고 달려서</b> 놓칩니다.</p>'},
-{tab:'결과',name:'5. 4,000발씩 쏴 보면',ttl:'2초 안에 맞은 비율',ms:120,hold:60,
+{tab:'결과',name:'5. 4,000발씩 쏴 보면',ttl:'스캐럽 수명 안에 맞은 비율',ms:120,hold:60,
  lanes:[chase({x:-210,y:-60},path([[14,0],[16,.9],[14,-.7],[800,.4]]),{},3),chase({x:-210,y:-60},path([[14,0],[16,.9],[14,-.7],[800,.4]]),ALL,3)],cam:'worker',
  say:()=>'일꾼이 꺾으면서 도망가도 마찬가지입니다',f:null,txt:''}];
-const BARS=[['똑바로 도망',14.0,100],['계속 꺾으며 도망',28.0,100],['도망가다 멈춤',80.8,100],['가만히 있음',100,100]];
+const BARS=[['똑바로 도망',14.0,100],['계속 꺾으며 도망',45.5,100],['도망가다 멈춤',100,100],['가만히 있음',100,100]];
 const fr=(s,f)=>{const L=s.lanes.map(l=>l.log[Math.min(f,l.log.length-1)]),e=L[0],h=s.lanes[0].hit;let i=Math.min(f,s.lanes[0].log.length-1);while(i&&!s.lanes[0].log[i].look)i--;const p=s.lanes[0].log[i];
  let dx=Math.abs(p.w.x-p.s.x),dy=Math.abs(p.w.y-p.s.y);if(dx<dy)[dx,dy]=[dy,dx];const ld=dx/4<dy?dx+dy*3/8+dy*3/64+dy*3/256:dx;
  return{f,lt:p.aim.t,ld,dist:Math.hypot(e.w.x-e.s.x,e.w.y-e.s.y),hit:h>=0&&f>=h,hit2:s.lanes[1]&&s.lanes[1].hit>=0&&f>=s.lanes[1].hit}};
@@ -92,7 +92,7 @@ let k=0,t=0,playing=!matchMedia('(prefers-reduced-motion:reduce)').matches,fast=
 $('tabs').innerHTML=S.map((s,i)=>`<button id="tab${i}">${s.tab}</button>`).join('');
 const total=s=>s.hold*s.ms+3200;
 const show=i=>{k=i;t=0;fh='';S.forEach((_,j)=>$('tab'+j).setAttribute('aria-current',j===i));const s=S[i];$('name').textContent=s.name;$('ttl').textContent=s.ttl;$('f').hidden=!s.f;$('f').style.display=s.f?'':'none';
- $('txt').innerHTML=s.f?s.txt:BARS.map(([n,a,b])=>`<div class="r"><b>${n}</b><div class="bar"><div style="width:${a}%">${a<40?"":`원작 ${Math.round(a)}%`}</div>${a<40?`<em>원작 ${Math.round(a)}%</em>`:""}</div><div class="bar"><div class="n" style="width:${b}%">고친 것 ${b}%</div></div></div>`).join('')+'<p>거리 80~256픽셀, 쏘는 방향과 도망 방향은 무작위입니다. 똑바로 도망가는 일꾼은 30초를 기다려도 14% 그대로입니다. 실제 게임에서는 일꾼이 벽이나 미네랄을 만나 방향을 바꾸고 멈추니, 이보다 많이 맞을 것입니다.</p>'};
+ $('txt').innerHTML=s.f?s.txt:BARS.map(([n,a,b])=>`<div class="r"><b>${n}</b><div class="bar"><div style="width:${a}%">${a<40?"":`원작 ${Math.round(a)}%`}</div>${a<40?`<em>원작 ${Math.round(a)}%</em>`:""}</div><div class="bar"><div class="n" style="width:${b}%">고친 것 ${b}%</div></div></div>`).join('')+'<p>거리 80~256픽셀, 쏘는 방향과 도망 방향은 무작위입니다. 스캐럽은 90프레임, 약 3.8초가 지나면 스스로 사라집니다. 실제 게임에서는 일꾼이 벽이나 미네랄을 만나 방향을 바꾸고 멈추니, 이보다 많이 맞을 것입니다.</p>'};
 const set=p=>{playing=p;$('play').textContent=p?'멈춤':'재생'};
 S.forEach((_,i)=>$('tab'+i).onclick=()=>{show(i);set(true)});
 $('play').onclick=()=>{if(!playing&&t>=total(S[k]))show(k===S.length-1?0:k);set(!playing)};
@@ -116,9 +116,9 @@ function lane(s,l,x0,y0,w,h,f,label){g.save();g.beginPath();g.rect(x0,y0,w,h);g.
  if(ghost){g.setLineDash([6,6]);g.strokeStyle='#fff';g.lineWidth=2.5;g.beginPath();g.moveTo(X(sc.x),Y(sc.y));g.lineTo(X(a.aim.x),Y(a.aim.y));g.stroke();g.setLineDash([]);probe(X(a.aim.x),Y(a.aim.y),u,true);if(s.lanes.length===1)tx('유령',X(a.aim.x),Y(a.aim.y)-u*.85,15,'#fff')}
  const run=(a.w.vx||a.w.vy)&&F<l.log.length-1;if(!done)probe(X(wk.x),Y(wk.y),u,false,run,a.w.vx<0?-1:1);
  if(done){const p=Math.min(1,(f-l.hit)/7);for(let j=0;j<12;j++){const r=u*(.5+p*1.8)*(j%2?1:.7);el(X(wk.x)+Math.cos(j*.5236)*r,Y(wk.y)+Math.sin(j*.5236)*r*.8,u*.32*(1-p*.5),u*.32*(1-p*.5),j%2?YEL:'#fff')}tx('펑!',X(wk.x),Y(wk.y),u*(.8+p*.5),INK)}
- else{let e=i;while(e&&!l.log[e].look)e--;const fixed=l.log.length>2&&l.log[1].look&&l.log[2].look,stuck=s.cam==='fix'&&!run&&i<126&&i>8,open=fixed||(F-e<2&&!stuck),mv=Math.hypot(b.s.x-a.s.x,b.s.y-a.s.y)>.1;scarab(X(sc.x),Y(sc.y),u*.85,open,Math.atan2(a.aim.y-a.s.y,a.aim.x-a.s.x),mv);
-  if(!fixed){const n=stuck||(s.cam==='fix'&&i>=126)?0:9-(i-e);if(n)for(let j=0;j<9;j++)el(X(sc.x)+(j-4)*7,Y(sc.y)-u*.72,2.6,2.6,j<n?'#fff':'#33131c55')}
-  if(!mv&&!open&&s.lanes.length===1&&!(s.cam==='fix'&&i>=126))tx('기다리는 중…',X(sc.x),Y(sc.y)+u*.8,15,INK)}
+ else{let e=i;while(e&&!l.log[e].look)e--;const fixed=l.log.length>2&&l.log[1].look&&l.log[2].look,open=fixed||F-e<2,mv=Math.hypot(b.s.x-a.s.x,b.s.y-a.s.y)>.1;scarab(X(sc.x),Y(sc.y),u*.85,open,Math.atan2(a.aim.y-a.s.y,a.aim.x-a.s.x),mv);
+  if(!fixed){const n=9-(i-e);if(n)for(let j=0;j<9;j++)el(X(sc.x)+(j-4)*7,Y(sc.y)-u*.72,2.6,2.6,j<n?'#fff':'#33131c55')}
+  if(!mv&&!open&&s.lanes.length===1)tx('기다리는 중…',X(sc.x),Y(sc.y)+u*.8,15,INK)}
  if(label){g.font='18px Jua,sans-serif';const lw=g.measureText(label).width+22;g.fillStyle=INK;g.beginPath();g.roundRect(x0+12,y0+10,lw,32,9);g.fill();tx(label,x0+12+lw/2,y0+27,18,'#fff')}
  g.restore()}
 function draw(){const w=cv.clientWidth,h=cv.clientHeight,q=devicePixelRatio||1;if(cv.width!==Math.round(w*q)||cv.height!==Math.round(h*q)){cv.width=Math.round(w*q);cv.height=Math.round(h*q)}
