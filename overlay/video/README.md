@@ -48,6 +48,7 @@ A, B, C는 설명 페이지(`overlay/explain/`)의 드라군에 표정을 붙인
 
 | 파일 | 하는 일 |
 |---|---|
+| `shorts-youtube.md` | 올릴 때 쓰는 제목, 설명, 키워드, 설정 |
 | `shorts.js`, `shorts.html` | 시각 `t`의 화면을 그리는 `render(t)`. 말풍선은 `SAY`, 큰 글자는 `HA`와 `HAB`에 있습니다. |
 | `shorts.py` | `stills [초..]`는 정지 화면, `video`는 `bench-out/video/shorts.mp4`. 소리도 여기서 만듭니다. |
 
