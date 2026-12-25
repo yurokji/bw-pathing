@@ -10,8 +10,9 @@ const W=1080,H=1920,N=96,Q=512,MS=4096,FPS=23.81;
 const CO='#ff9d2e',CR='#b98cff',CF='#35e6bd',INK='#fff',KEY='#ffe14d',BG='#0d1016',DARK='#12141c';
 const DO='"Do Hyeon"',PX='"IBM Plex Sans KR"',DX=[1,-1,0,0,1,1,-1,-1],DY=[0,0,1,-1,1,-1,1,-1];
 const cv=document.getElementById('v'),g=cv.getContext('2d');
-const PICK=36,BACK=60,GATE=1000; // the dragoon; how many pixels farther from the goal count as turned back; x of the exit (facts.py)
-const SG=8*FPS,SA=8*FPS,SB=10*FPS,GLEAD=.4,GHOLD=.6,A0=.45,A1=12.9,BLEAD=.5,BHOLD=1.5,CLEN=3.6; // game frames per second in G, A and B, and the times
+// PICK: of the dragoons that Flow takes there smoothly, the one that goes back farthest in Original. FA: just after it has arrived in Flow
+const PICK=31,FA=1405,BACK=60,GATE=1000; // how many pixels farther from the goal count as turned back; x of the exit (facts.py)
+const SG=8*FPS,SA=6*FPS,SB=10*FPS,GLEAD=.4,GHOLD=.6,A0=.45,A1=12.3,BLEAD=.5,BHOLD=1.5,CLEN=3.6; // game frames per second in G, A and B, and the times
 const bytes=s=>Uint8Array.from(atob(s),c=>c.charCodeAt(0));
 const cl01=k=>k<0?0:k>1?1:k,ease=k=>(k=cl01(k),k*k*(3-2*k)),lerp=(a,b,k)=>a+(b-a)*k;
 const upto=(a,f,h=e=>e)=>{let l=0,r=a.length;while(l<r){const m=l+r>>1;h(a[m])<=f?l=m+1:r=m}return l};
@@ -90,17 +91,17 @@ const sceneG=s=>{const f=Math.max(0,(s-GLEAD)*SG),c=camOf(CAMG,f);['one','stuck'
 
 // ---- A: one dragoon in two worlds
 // what it says, and what one says watching it: [frame, seconds, words]
-const SAY={one:[[165,.8,'어?'],[318,.9,'저긴가?'],[985,.8,'이쪽!'],[1262,.6,'아니네'],[1400,.9,'여긴가?'],[1748,1,'또 막혔어!']],flow:[[18,.7,'출발~'],[430,1.1,'잠깐만~'],[1190,.9,'나간다!'],[2016,9,'도착!']]};
-const HA={one:[[560,1.5,'어디 가ㅋㅋㅋ'],[1500,1.2,'바보ㅋㅋㅋ'],[2050,9,'아직도 여기ㅋㅋ']],flow:[[1420,1.4,'쪼르르~'],[2030,9,'와~!!']]};
-const fA=s=>{const f=Math.max(0,s-A0)*SA;return f<2050?f:2050+(f-2050)*.06};
+const SAY={one:[[105,.8,'어?'],[262,.6,'저긴가?'],[352,.7,'막혔네'],[590,.8,'이쪽!'],[874,.8,'아니네'],[1110,1,'또 막혔어!']],flow:[[18,.7,'출발~'],[250,.9,'룰루~'],[540,.8,'나간다!'],[FA-34,9,'도착!']]};
+const HA={one:[[455,1.2,'어디 가ㅋㅋㅋ'],[950,1.1,'바보ㅋㅋㅋ'],[FA,9,'아직도 여기ㅋㅋ']],flow:[[760,1.4,'쪼르르~'],[FA-20,9,'와~!!']]};
+const fA=s=>{const f=Math.max(0,s-A0)*SA;return f<FA?f:FA+(f-FA)*.06};
 // the camera follows the middle of its way, not every step, but never lets it near the edge
 const follow=(L,w,h,who=PICK)=>{const t=L.t,n=2300,X=new Float32Array(n),Y=new Float32Array(n),blur=(A,r)=>{const S=new Float64Array(n+1);for(let i=0;i<n;i++)S[i+1]=S[i]+A[i];return A.map((_,i)=>{const a=Math.max(0,i-r),b=Math.min(n,i+r+1);return(S[b]-S[a])/(b-a)})};let P=[];for(let f=0;f<n;f++){P.push(at(t,who,f));[X[f],Y[f]]=P[f]}
   let x=blur(blur(X,110),110),y=blur(blur(Y,110),110);for(let f=0;f<n;f++){x[f]=Math.max(P[f][0]-w*.3,Math.min(P[f][0]+w*.3,x[f]));y[f]=Math.max(P[f][1]-h*.24,Math.min(P[f][1]+h*.2,y[f]))}x=blur(x,26);y=blur(y,26);return f=>{f=Math.min(n-2,f);const a=f|0,m=f-a;return[lerp(x[a],x[a+1],m),lerp(y[a],y[a+1],m),w]}};
-const sceneA=s=>{const f=fA(s);let c;[LN.one,LN.flow].forEach((L,j)=>{const y=96+j*868,R=[0,y,W,860],n=upto(L.turns,f),l=(f-(L.turns[n-1]??-1e9))/SA,late=f>=2050,home=L.t.arr[PICK]<=f;
+const sceneA=s=>{const f=fA(s);let c;[LN.one,LN.flow].forEach((L,j)=>{const y=96+j*868,R=[0,y,W,860],n=upto(L.turns,f),l=(f-(L.turns[n-1]??-1e9))/SA,late=f>=FA,home=L.t.arr[PICK]<=f;
     const M=pane(R,L,f,L.cam(f),{s,pick:PICK,mood:(i,done)=>i!==PICK?done&&'happy':home?'happy':l<.75||(late&&L.id==='one')?'dizzy':0}),p=M.P[PICK],X=M.X(p[0]),Y=M.Y(p[1]);if(!j)c=[X,Y];
     tag(L,y);text(PICK+'번',X,Y+100,44,{f:DO,a:'center',edge:DARK});
-    const z=s-A0,since=a=>a<2050?z-a/SA:z-2050/SA;for(const[a,d,w]of SAY[L.id])if(since(a)>0&&since(a)<d)balloon(R,X,Y-74,w,since(a),d,66);
-    for(const[a,d,w]of HA[L.id]){const q=Math.min(2040,a+d*SA/2),up=at(L.t,PICK,q)[1]-L.cam(q)[1]>-20;slap(w,W/2-20,y+(up?190:748),a>2000?150:128,since(a),d,j?'#fff':KEY,j?.04:-.05)}if(j&&home)paper(R,since(2016))});
+    const z=s-A0,since=a=>z-a/SA;for(const[a,d,w]of SAY[L.id])if(since(a)>0&&since(a)<d)balloon(R,X,Y-74,w,since(a),d,66);
+    for(const[a,d,w]of HA[L.id]){const q=Math.min(FA,a+d*SA/2),up=at(L.t,PICK,q)[1]-L.cam(q)[1]>-20;slap(w,W/2-20,y+(up?190:748),d>5?150:128,since(a),d,j?'#fff':KEY,j?.04:-.05)}if(j&&home)paper(R,since(FA-34))});
   iris(...c,Math.min(cl01(s/.35),cl01((A1-s)/.4)))};
 
 // ---- B: all of them, from the order to the last arrival
@@ -126,7 +127,7 @@ const sceneC=s=>{const x0=W/2,y0=900;g.fillStyle='#ffd23e';g.fillRect(0,0,W,H);g
 
 window.render=t=>{g.globalAlpha=1;g.fillStyle=BG;g.fillRect(0,0,W,H);if(t<GE)return sceneG(t);t-=GE;if(t<A1)sceneA(t);else if(t<C0)sceneB(t-B0);else sceneC(t-C0)};
 // what the sound follows (shorts.py): [seconds, kind, lane, number]
-window.cues=()=>{const E=[],tG=f=>GLEAD+f/SG,tA=f=>GE+A0+Math.min(f,2050)/SA,tB=f=>GE+B0+BLEAD+f/SB;E.push([tA(0),'go','flow',0]);for(const f of LN.one.turns)if(f<2040)E.push([tA(f),'turn','one',0]);for(const T of[SAY,HA])for(const k in T)for(const e of T[k])E.push([tA(e[0]),T===HA?'slap':'say',k,0]);for(const k in HAB)for(const e of HAB[k])E.push([tB(e[0]),'slap',k,0]);for(let f=LN.flow.t.last+480;f<LN.one.t.last-150;f+=260)E.push([tB(f),'snore','flow',0]);
+window.cues=()=>{const E=[],tG=f=>GLEAD+f/SG,tA=f=>GE+A0+f/SA,tB=f=>GE+B0+BLEAD+f/SB;E.push([tA(0),'go','flow',0]);for(const f of LN.one.turns)if(f<FA)E.push([tA(f),'turn','one',0]);for(const T of[SAY,HA])for(const k in T)for(const e of T[k])E.push([tA(e[0]),T===HA?'slap':'say',k,0]);for(const k in HAB)for(const e of HAB[k])E.push([tB(e[0]),'slap',k,0]);for(let f=LN.flow.t.last+480;f<LN.one.t.last-150;f+=260)E.push([tB(f),'snore','flow',0]);
   E.push([tA(LN.flow.t.arr[PICK]),'home','flow',0],[tB(0),'go','all',0]);if(GE)E.push([tG(0),'go','all',0]);for(const T of GE?[tG,tB]:[tB]){for(const id of['one','stuck','flow']){const t=LN[id].t;t.order.forEach((f,n)=>E.push([T(f),'arrive',id,n]));E.push([T(t.last),'all',id,0])}LN.stuck.t.rounds.forEach((f,n)=>E.push([T(f),T===tB?'click':'again','stuck',n]))}E.push([GE+C0,'result','all',0]);return{end:END,A:[GE,GE+A1],C:GE+C0,cues:E.sort((a,b)=>a[0]-b[0])}};
 // the numbers on the screen, for the check in shorts.py
 window.facts=()=>Object.fromEntries(Object.entries(LN).map(([k,L])=>[k,{last:L.t.last,sec:L.t.last/FPS,turns:L.turns,pick:L.t.arr[PICK],out:Math.max(...Array.from({length:N},(_,i)=>{let q=0;while(L.t.x[i][q]<=GATE)q++;return q*8})),most:Array.from({length:N},(_,i)=>turnsOf(L.t,i).length).map((n,i)=>[n,i]).sort((a,b)=>b[0]-a[0]).slice(0,3)}]));
