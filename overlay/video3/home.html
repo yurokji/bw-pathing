@@ -1,0 +1,128 @@
+<!DOCTYPE html>
+<html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>본진의 스캐럽</title>
+<meta name="claude:search" content="스타크래프트 본진에서 스캐럽과 일꾼이 번갈아 상대를 파훼하는 다섯 차례의 한국어 애니메이션. 넥서스 돌기, 눈 뜬 스캐럽, 가스통에 숨기, 옆 일꾼으로 갈아타기, 흩어지기. 차례마다 한 줄 공식과 계산한 결과를 보여 준다. 주황색 땅, 만화풍 그림. scarab, probe, chase, hiding, scatter explainer.">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Jua&family=Gowun+Dodum&display=swap">
+<style>
+:root{color-scheme:light}*{box-sizing:border-box;min-width:0}
+body{margin:0;background:#fff3df;color:#33131c;font:17px/1.65 "Gowun Dodum","Apple SD Gothic Neo","Malgun Gothic",sans-serif;overflow-x:clip}
+h1,h2,button,#say,#eq,#big,b{font-family:Jua,"Apple SD Gothic Neo","Malgun Gothic",sans-serif;font-weight:400}
+#top{background:#e2814d}header{padding:14px 16px 6px;text-align:center;min-height:112px;display:grid;align-content:center}
+h1{margin:0;font-size:17px}#say{margin:0;font-size:clamp(23px,4.2vw,36px);line-height:1.2;word-break:keep-all;text-wrap:balance}
+canvas{display:block;width:100%;height:clamp(320px,54vh,560px)}
+nav{background:#33131c;padding:10px 16px;display:flex;flex-wrap:wrap;gap:8px;justify-content:center}
+button{font-size:17px;min-height:44px;padding:4px 14px;border:0;border-radius:12px;background:#633041;color:#fff;cursor:pointer}
+button:hover{background:#7d4054}button:focus-visible{outline:3px solid #137a7f;outline-offset:3px}
+button[aria-current=true]{background:#ffd23f;color:#33131c}#play{background:#fff;color:#33131c;min-width:84px}
+main{max-width:900px;margin:auto;padding:26px 16px 40px}
+h2{font-size:27px;line-height:1.25;margin:0 0 14px;word-break:keep-all}
+#eq{background:#33131c;color:#ffd23f;border-radius:14px;padding:14px 18px;font-size:clamp(18px,2.8vw,23px);line-height:1.5;margin:0 0 18px;word-break:keep-all}
+#row{display:flex;flex-wrap:wrap;gap:6px 22px;align-items:baseline}#big{font-size:44px;line-height:1.15;color:#a13124;margin:0}
+#txt{flex:1 1 320px}p{margin:0 0 12px;word-break:keep-all}
+footer{border-top:2px solid #e2814d;margin-top:20px;padding-top:14px;font-size:15px}
+</style></head><body>
+<div id="top"><header><h1 id="name"></h1><p id="say"></p></header>
+<canvas id="cv" role="img" aria-label="본진에서 스캐럽이 일꾼을 쫓는 애니메이션"></canvas>
+<nav><button id="play">멈춤</button><span id="tabs" style="display:contents"></span><button id="spd">빠르게</button></nav></div>
+<main><h2 id="ttl"></h2><div id="eq"></div><div id="row"><p id="big"></p><div id="txt"></div></div>
+<footer>첫 차례의 스캐럽만 원작 규칙입니다. 게임을 재현한 엔진(OpenBW)의 코드에서 가져왔습니다. 나머지는 지어낸 개조판입니다. 본진의 모양과 길찾기는 단순하게 만든 모형이고, 유닛끼리 부딪히지 않습니다. 실제 게임에서 쏴 본 결과가 아닙니다.</footer></main>
+<script>
+// A home base on flat ground: a nexus, a mineral line, a gas building and the
+// workers. The scarab's rules are the engine's (see model.js); way finding is
+// the shortest way round the buildings. node base.js prints the survival rates.
+const VS=16,VP=4.92,TICK=9,LOOK=120,NEAR=256,LIFE=720,KILL=40;
+const NEX={x:0,y:0,w:57,h:40},GAS={x:20,y:-215,w:49,h:33};
+const MIN=[[-196,-112],[-228,-80],[-196,-48],[-236,-16],[-204,16],[-236,48],[-196,80],[-220,112]].map(([x,y])=>({x,y,w:32,h:16}));
+const WALL=[NEX,GAS,...MIN];
+const dist=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y);
+// Gap between the two boxes (scarab 2, worker 11), whole pixels as the engine has them.
+const boxGap=(s,w)=>Math.floor(Math.hypot(Math.max(0,Math.abs(s.x-w.x)-14),Math.max(0,Math.abs(s.y-w.y)-14)));
+const inside=(p,o,r)=>Math.abs(p.x-o.x)<o.w+r-.01&&Math.abs(p.y-o.y)<o.h+r-.01;
+function crosses(a,b,o,r){let t0=0,t1=1;for(const [p,d,c,e] of [[a.x,b.x-a.x,o.x,o.w+r-.5],[a.y,b.y-a.y,o.y,o.h+r-.5]]){if(Math.abs(d)<1e-9){if(Math.abs(p-c)>=e)return false;continue}let u=(c-e-p)/d,v=(c+e-p)/d;if(u>v)[u,v]=[v,u];t0=Math.max(t0,u);t1=Math.min(t1,v)}return t0<t1-1e-9}
+const free=(p,r)=>!WALL.some(o=>inside(p,o,r));
+function pushOut(p,r){for(let k=0;k<6;k++){const o=WALL.find(o=>inside(p,o,r));if(!o)return p;const l=p.x-(o.x-o.w-r),R=o.x+o.w+r-p.x,t=p.y-(o.y-o.h-r),b=o.y+o.h+r-p.y,m=Math.min(l,R,t,b);p=m===R?{x:o.x+o.w+r,y:p.y}:m===l?{x:o.x-o.w-r,y:p.y}:m===t?{x:p.x,y:o.y-o.h-r}:{x:p.x,y:o.y+o.h+r}}return p}
+const nodes={};
+function graph(r){if(nodes[r])return nodes[r];const n=[];for(const o of WALL)for(const i of [-1,1])for(const j of [-1,1]){const p={x:o.x+i*(o.w+r),y:o.y+j*(o.h+r)};if(free(p,r))n.push(p)}return nodes[r]=n}
+const clear=(a,b,r)=>!WALL.some(o=>crosses(a,b,o,r));
+// The next corner to walk to on the shortest way from a to b.
+function next(a,b,r){if(clear(a,b,r))return b;const n=[...graph(r),b],D=n.map(p=>clear(a,p,r)?dist(a,p):1e9),F=n.map((_,i)=>i),done=[];
+ for(;;){let k=-1;n.forEach((_,i)=>{if(!done[i]&&D[i]<1e9&&(k<0||D[i]<D[k]))k=i});if(k<0)return b;if(k===n.length-1)return n[F[k]];done[k]=1;n.forEach((p,i)=>{if(!done[i]&&D[k]+dist(n[k],p)<D[i]&&clear(n[k],p,r)){D[i]=D[k]+dist(n[k],p);F[i]=F[k]}})}}
+function step(p,goal,v,r){let left=v;for(let i=0;i<4&&left>.01;i++){const q=next(p,goal,r),d=dist(p,q);if(d<1e-6)break;const m=Math.min(d,left);p={x:p.x+(q.x-p.x)/d*m,y:p.y+(q.y-p.y)/d*m};left-=m}return p}
+// o: start (scarab), workers [{x,y,plan}], eye (looks every frame), hop (takes a new target when it loses one), phase.
+// Plans are functions (worker, frame, world) => a place to walk to, or null to stand.
+function fight(o){let s={...o.start},goal=null,timer=0,hits=[],log=[];const W=o.workers.map((w,i)=>({...w,id:i,vx:0,vy:0,in:false,dead:false}));let tgt=W[o.target||0];
+ const boom=f=>{hits=W.filter(w=>!w.in&&!w.dead&&boxGap(s,w)<=KILL).map(w=>w.id);hits.forEach(i=>W[i].dead=true);return{end:f,hits,log,at:{...s},main:hits.includes(o.target||0)}};
+ for(let f=0;f<LIFE;f++){
+  if(tgt&&tgt.in){tgt=null;if(o.hop){const c=W.filter(w=>!w.in&&!w.dead).sort((a,b)=>dist(a,s)-dist(b,s));tgt=c[0]||null;timer=0}}
+  const look=o.eye||(f+(o.phase||0))%TICK===0||f===0;
+  if(look){if(tgt){if(f&&boxGap(s,tgt)<=10){log.push(snap(1));return boom(f)}
+    const mv=tgt.vx||tgt.vy,d=dist(s,tgt);
+    if(mv&&d<=NEAR){const t=o.eye?0:Math.floor(d/(VS*2));goal=pushOut({x:tgt.x+tgt.vx*t,y:tgt.y+tgt.vy*t},2);if(!timer)timer=LOOK}
+    else if(!timer||!goal||o.eye){goal={x:tgt.x,y:tgt.y};timer=LOOK}}
+   else if(dist(s,goal)<1){log.push(snap(1));return boom(f)}}
+  log.push(snap(look));
+  if(timer)timer--;
+  s=step(s,goal,VS,2);
+  for(const w of W){if(w.in||w.dead)continue;const g=w.plan&&w.plan(w,f,{s,tgt,W});const p=g?step(w,g,VP,11):w;w.vx=p.x-w.x;w.vy=p.y-w.y;w.x=p.x;w.y=p.y;if(g&&g.enter&&dist(w,g)<1)w.in=true}}
+ return{end:-1,hits,log,at:s,main:false};
+ function snap(look){return{s:{...s},goal:goal&&{...goal},look:!!look,tgt:tgt?tgt.id:-1,W:W.map(w=>({x:w.x,y:w.y,in:w.in,mv:!!(w.vx||w.vy),vx:w.vx,vy:w.vy}))}}}
+// Laps round the nexus: `n` clicks on an oval, starting from where the worker is.
+function laps(n,rx=104,ry=88){let at=-1;return w=>{const P=i=>({x:Math.cos(i/n*6.2832)*rx,y:Math.sin(i/n*6.2832)*ry});if(at<0)at=Math.ceil(Math.atan2(w.y/ry,w.x/rx)/6.2832*n+.5);if(dist(w,P(at))<8)at++;return P(at)}}
+const DOOR={x:GAS.x,y:GAS.y+GAS.h+11,enter:true};
+const toGas=()=>()=>DOOR;
+const mine=(k)=>{const m=MIN[k%8],a={x:m.x+m.w+11,y:m.y},b={x:-NEX.w-11,y:Math.max(-30,Math.min(30,m.y*.4))};let go=k%2,rest=0;return w=>{const g=go?a:b;if(dist(w,g)<1){if(go&&rest++<75)return null;rest=0;go=1-go}return g}};
+
+{
+const $=i=>document.getElementById(i),cv=$('cv'),g=cv.getContext('2d'),INK='#33131c',YEL='#ffd23f';
+const crew=s=>{let z=s;const R=()=>(z=(z*1103515245+12345)&0x7fffffff,(z>>8)/0x7fffff);return Array.from({length:16},(_,k)=>{const m=MIN[k%8],t=R();return{x:-68+(m.x+111)*t,y:m.y*(.4+.6*t),plan:mine(k)}})};
+const pack=(s,flee)=>{const W=crew(s);if(flee)W.forEach(w=>{const a=Math.atan2(w.y,w.x+121);w.plan=()=>({x:w.x+Math.cos(a)*400,y:w.y+Math.sin(a)*400})});return[{x:20,y:-140,plan:toGas()},...W]};
+const S=[
+{tab:'넥서스 돌기',name:'일꾼의 방법 1',ttl:'넥서스를 빙빙 돈다',ms:70,view:[20,0,560,330],stop:190,win:'일꾼 승',run:fight({start:{x:250,y:130},workers:[{x:104,y:0,plan:laps(12)}]}),
+ say:f=>f<14?'원작 스캐럽이 쫓아옵니다':f<100?'넥서스를 빙빙 돕니다':'바로 뒤까지 오는데, 못 터집니다',
+ eq:'눈을 감는 9프레임 × 일꾼 속도 4.92 = 44픽셀 도망',big:'약 80% 생존',txt:'<p>스캐럽은 9프레임에 한 번만 일꾼을 봅니다. 눈을 뜰 때마다 일꾼은 이미 폭발 거리 밖에 있습니다.</p><p>빈 땅에서 스캐럽 반대쪽으로 출발하면 98%였습니다. 그런데 출발 방향이 아무 쪽이면 빈 땅에서도 87%로 떨어집니다. <b>첫걸음을 어디로 떼느냐</b>가 중요합니다.</p>'},
+{tab:'눈 뜨기',name:'스캐럽의 업그레이드 1',ttl:'눈을 감지 않는다',ms:130,view:[60,20,460,300],stop:60,win:'스캐럽 승',run:fight({start:{x:250,y:130},workers:[{x:104,y:0,plan:laps(12)}],eye:1}),
+ say:(f,d)=>d?'도는 걸로는 이제 안 됩니다':'매 순간 일꾼을 봅니다',
+ eq:'1프레임마다 16 − 4.92 = 11픽셀씩 가까워진다',big:'0% 생존',txt:'<p>스캐럽이 세 배 넘게 빠르니, 계속 보기만 하면 어디로 뛰어도 따라잡힙니다. 넥서스를 어떻게 돌아도 전부 맞았습니다.</p>'},
+{tab:'가스통',name:'일꾼의 방법 2',ttl:'가스통에 숨는다',ms:150,view:[75,-130,400,260],stop:60,win:'일꾼 승',run:fight({start:{x:190,y:-60},workers:[{x:40,y:-125,plan:toGas()}],eye:1}),
+ say:(f,d,e)=>d?'일꾼은 이미 안에 있습니다':e.in?'쏙! 스캐럽이 목표를 잃었습니다':'가스통까지만 뛰면 됩니다',
+ eq:'가스통까지 거리 × 2.25 + 23 &lt; 스캐럽까지 거리 → 산다',big:'가까우면 산다',txt:'<p>엔진 코드에서 찾은 규칙입니다. 유닛이 건물이나 셔틀 안으로 들어가면 <b>스캐럽은 목표를 잊어버립니다.</b> 마지막에 가려던 자리까지 가서 거기서 터집니다.</p><p>가스통까지 30픽셀이면 91%, 60픽셀이면 41%, 90픽셀이면 5%가 살았습니다. 결국 <b>누가 먼저 도착하느냐</b>의 달리기입니다.</p>'},
+{tab:'갈아타기',name:'스캐럽의 업그레이드 2',ttl:'목표를 잃으면, 옆 일꾼으로 갈아탄다',ms:150,view:[-40,-70,560,350],stop:60,win:'스캐럽 승',run:fight({start:{x:190,y:-150},workers:pack(29),eye:1,hop:1}),
+ say:(f,d,e)=>d?`펑! ${e.n}마리가 한꺼번에`:e.hop?'그럼 옆에 있는 일꾼으로!':'또 가스통에 숨으려고 합니다',
+ eq:'죽는 수 = 폭발 자리에서 40픽셀 안에 있는 일꾼 수',big:'평균 3.1마리',txt:'<p>이번엔 숨은 일꾼 대신 <b>미네랄을 캐던 친구들</b>이 위험합니다. 일꾼 16마리가 모여 있으면 한 발에 평균 3.1마리가 죽습니다.</p><p>혼자 살려고 숨는 것이 모두에게는 더 나쁜 선택이 됩니다.</p>'},
+{tab:'흩어지기',name:'일꾼의 방법 3',ttl:'쏘는 순간, 모두 흩어진다',ms:150,view:[-40,-70,560,350],stop:60,win:'일꾼 절반의 승리',run:fight({start:{x:190,y:-150},workers:pack(29,1),eye:1,hop:1}),
+ say:(f,d,e)=>d?`이번엔 ${e.n}마리만 잃었습니다`:e.hop?'갈아타도, 주변에 친구가 없습니다':'이번엔 쏘자마자 모두 흩어집니다',
+ eq:'40픽셀 안에 친구가 없으면, 한 마리로 끝난다',big:'평균 2.2마리',txt:'<p>눈 뜬 스캐럽은 못 피합니다. 그래서 목표를 바꿉니다. <b>안 죽는 것이 아니라, 적게 죽는 것</b>입니다.</p><p>모두 흩어지면 평균 3.1마리가 2.2마리로 줄었습니다. 찍힌 한 마리만 멀리 유인하는 방법도 해 봤는데 2.6마리로, <b>모두 흩어지는 것보다 못했습니다.</b> 스캐럽이 너무 빨라서 늘 한 마리로 끝나지는 않습니다.</p>'}];
+let k=0,t=0,ft=0,playing=!matchMedia('(prefers-reduced-motion:reduce)').matches,fast=1,last=0,said='',boom=0,end=false;
+$('tabs').innerHTML=S.map((s,i)=>`<button id="tab${i}">${s.tab}</button>`).join('');
+const show=i=>{k=i;ft=0;boom=0;end=false;const s=S[i];S.forEach((_,j)=>$('tab'+j).setAttribute('aria-current',j===i));$('name').textContent=s.name;$('ttl').textContent=s.ttl;$('eq').innerHTML=s.eq;$('big').textContent=s.big;$('txt').innerHTML=s.txt};
+const set=p=>{playing=p;$('play').textContent=p?'멈춤':'재생'};
+S.forEach((_,i)=>$('tab'+i).onclick=()=>{show(i);set(true)});
+$('play').onclick=()=>{if(!playing&&boom>4000)show(k);set(!playing)};
+$('spd').onclick=()=>{fast=fast===1?2.5:1;$('spd').textContent=fast===1?'빠르게':'느리게'};
+const tx=(s,x,y,q,c=INK)=>{g.font=`${q}px Jua,"Malgun Gothic",sans-serif`;g.fillStyle=c;g.textAlign='center';g.textBaseline='middle';g.fillText(s,x,y)};
+const el=(x,y,a,b,c,r=0)=>{g.fillStyle=c;g.beginPath();g.ellipse(x,y,a,b,r,0,7);g.fill()};
+const box=(x,y,w,h,r,c)=>{g.fillStyle=c;g.beginPath();g.roundRect(x,y,w,h,r);g.fill()};
+function probe(x,y,u,run,face,mark){g.save();g.translate(x,y);el(0,u*.5,u*.5,u*.15,'#33131c44');if(run)g.translate(0,Math.sin(t/60+x)*u*.05);el(0,.08*u,u*.52,u*.4,'#c9962b');el(0,-.04*u,u*.48,u*.38,'#f6cf5e');el(-u*.16,-u*.22,u*.17,u*.08,'#fff0b5',-.3);el(face*u*.18,0,u*.18,u*.18,'#fff');el(face*u*.23,0,u*.1,u*.1,'#1b6fd0');if(mark){g.fillStyle='#a13124';g.beginPath();g.moveTo(0,-u*.62);g.lineTo(-u*.22,-u*.98);g.lineTo(u*.22,-u*.98);g.fill()}g.restore()}
+function scarab(x,y,u,open,h){el(x,y+u*.3,u*.5,u*.15,'#33131c44');g.save();g.translate(x,y);g.rotate(h);if(Math.cos(h)<0)g.scale(1,-1);g.strokeStyle=INK;g.lineWidth=u*.08;g.lineCap='round';for(let i=-1;i<2;i++){const s=Math.sin(t/35+i*2)*u*.1;for(const m of [-1,1]){g.beginPath();g.moveTo(i*u*.22,m*u*.2);g.lineTo(i*u*.28+s*m,m*u*.42);g.stroke()}}
+ el(0,0,u*.5,u*.33,'#7b2fa0');el(-u*.1,-u*.13,u*.24,u*.09,'#b578d6',-.2);if(open){el(u*.26,-u*.03,u*.2,u*.2,'#fff');el(u*.32,-u*.03,u*.1,u*.1,INK)}else{g.strokeStyle='#fff';g.lineWidth=u*.07;g.beginPath();g.arc(u*.26,-u*.06,u*.14,.3,2.8);g.stroke()}g.restore()}
+function draw(){const w=cv.clientWidth,h=cv.clientHeight,q=devicePixelRatio||1;if(cv.width!==Math.round(w*q)||cv.height!==Math.round(h*q)){cv.width=Math.round(w*q);cv.height=Math.round(h*q)}
+ g.setTransform(q,0,0,q,0,0);g.fillStyle='#e2814d';g.fillRect(0,0,w,h);const s=S[k],L=s.run.log,hit=s.run.end,F=Math.min(ft,L.length-1),i=Math.floor(F),a=L[i],b=L[Math.min(i+1,L.length-1)],r=F-i,m=(p,n)=>({x:p.x+(n.x-p.x)*r,y:p.y+(n.y-p.y)*r}),sc=m(a.s,b.s),done=hit>=0&&F>=L.length-1;
+ const [cx,cy,vw,vh]=s.view,Z=Math.min(w/vw,h/vh),X=v=>w/2+(v-cx)*Z,Y=v=>h/2+(v-cy)*Z,u=30*Z;
+ for(let gx=Math.floor((cx-w/2/Z)/50)-1;gx<(cx+w/2/Z)/50+1;gx++)for(let gy=Math.floor((cy-h/2/Z)/50)-1;gy<(cy+h/2/Z)/50+1;gy++){const v=Math.abs(Math.sin(gx*12.9+gy*78.2)*43758)%1;el(X(gx*50+v*34),Y(gy*50+v*v*40),(2+v*5)*Z*.8,(1+v*2)*Z*.8,v>.5?'#cf6d3b':'#ee9a68')}
+ {const n=NEX;box(X(n.x-n.w),Y(n.y-n.h)+8*Z,n.w*2*Z,n.h*2*Z,20*Z,'#33131c44');box(X(n.x-n.w),Y(n.y-n.h),n.w*2*Z,n.h*2*Z,20*Z,'#b98418');box(X(n.x-n.w+6),Y(n.y-n.h+4),(n.w*2-12)*Z,(n.h*2-16)*Z,16*Z,'#e9b93c');el(X(0),Y(-6),20*Z,17*Z,'#1f8a90');el(X(-5),Y(-12),7*Z,5*Z,'#a8e4e0')}
+ {const n=GAS;box(X(n.x-n.w),Y(n.y-n.h)+6*Z,n.w*2*Z,n.h*2*Z,14*Z,'#33131c44');box(X(n.x-n.w),Y(n.y-n.h),n.w*2*Z,n.h*2*Z,14*Z,'#a8741a');box(X(n.x-n.w+5),Y(n.y-n.h+4),(n.w*2-10)*Z,(n.h*2-14)*Z,11*Z,'#dba534');el(X(n.x),Y(n.y-3),18*Z,12*Z,'#2f8f4e');box(X(n.x-13),Y(n.y+n.h-15),26*Z,15*Z,5*Z,INK);const c=(t/900)%1;g.globalAlpha=1-c;el(X(n.x+c*8),Y(n.y-10-c*30),(6+c*9)*Z,(5+c*7)*Z,'#8fd19e');g.globalAlpha=1}
+ for(const n of MIN){for(const [dx,hh,ww] of [[-20,20,15],[0,30,18],[19,22,15]]){const x=X(n.x+dx),y=Y(n.y+n.h);g.fillStyle='#2a6fb5';g.beginPath();g.moveTo(x-ww/2*Z,y);g.lineTo(x-ww/3*Z,y-hh*.7*Z);g.lineTo(x,y-hh*Z);g.lineTo(x+ww/3*Z,y-hh*.7*Z);g.lineTo(x+ww/2*Z,y);g.fill();g.fillStyle='#8cc4ee';g.beginPath();g.moveTo(x-ww/3*Z,y-hh*.7*Z);g.lineTo(x,y-hh*Z);g.lineTo(x,y-3*Z);g.lineTo(x-ww/4*Z,y-3*Z);g.fill()}}
+ const trail=(f,c,n)=>{g.lineJoin=g.lineCap='round';g.strokeStyle=c;g.lineWidth=Math.max(3,4*Z);g.beginPath();for(let j=Math.max(0,i-n);j<=i;j++){const p=f(L[j]);g.lineTo(X(p.x),Y(p.y))}const p=m(f(a),f(b));g.lineTo(X(p.x),Y(p.y));g.stroke()};
+ trail(e=>e.s,'#7b2fa088',60);
+ const id=a.tgt>=0?a.tgt:0;if(!a.W[id].in)trail(e=>e.W[id],'#ffe79acc',90);
+ const order=a.W.map((e,j)=>[m(e,b.W[j]),e,j]).sort((p,n)=>p[0].y-n[0].y);
+ for(const [p,e,j] of order){if(e.in||(done&&s.run.hits.includes(j)))continue;probe(X(p.x),Y(p.y),u,e.mv,e.vx<-.1?-1:1,a.W.length>1&&j===a.tgt)}
+ let look=i;while(look&&!L[look].look)look--;let hd=0;for(let j=i;j>=0;j--){const n=L[Math.min(j+1,L.length-1)];if(dist(n.s,L[j].s)>1){hd=Math.atan2(n.s.y-L[j].s.y,n.s.x-L[j].s.x);break}}
+ if(done){const p=Math.min(1,boom/600),x=X(s.run.at.x),y=Y(s.run.at.y),R=(KILL+14)*Z;g.globalAlpha=.35*(1-Math.max(0,boom-2600)/1500);if(g.globalAlpha>0)el(x,y,R*p,R*p,'#fff');g.globalAlpha=1;for(let j=0;j<12;j++){const d=R*(.35+p*.75)*(j%2?1:.75);el(x+Math.cos(j*.5236)*d,y+Math.sin(j*.5236)*d,u*.24*(1-p*.4),u*.24*(1-p*.4),j%2?YEL:'#fff')}tx('펑!',x,y,u*(.7+p*.45))}
+ else scarab(X(sc.x),Y(sc.y),u*.8,s.run.log[1].look||F-look<2,hd);
+ end=done||ft>=s.stop;if(end&&boom>500){g.save();g.translate(w/2,Math.max(38,h*.11));g.rotate(-.04);g.font='30px Jua,sans-serif';const ww=g.measureText(s.win).width+40,c=s.win[0]==='일';box(-ww/2,-27,ww,54,13,c?YEL:'#7b2fa0');tx(s.win,0,2,30,c?INK:'#fff');g.restore()}
+ const x=s.say(ft,done,{in:a.W[0].in,hop:a.tgt>0,n:s.run.hits.length});if(x!==said){said=x;$('say').textContent=x}}
+function tick(now){const dt=Math.min(60,now-last);last=now;if(playing){t+=dt;const s=S[k];if(end){boom+=dt*fast;if(boom>4200){if(k<S.length-1)show(k+1);else set(false)}}else ft=Math.min(s.stop,ft+dt*fast/s.ms)}draw();requestAnimationFrame(tick)}
+show(0);set(playing);window.__S=S;window.__seek=(i,f,b=0)=>{show(i);ft=f;boom=b;set(false);draw()};requestAnimationFrame(tick);
+}
+</script></body></html>
