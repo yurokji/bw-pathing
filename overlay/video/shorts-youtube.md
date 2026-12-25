@@ -19,10 +19,10 @@
 본편: 하지만 IQ300 드라군이 출동한다면 어떨까?
 https://youtu.be/eIP8IPh1hD4
 
-※ 움직임은 OpenBW 엔진의 실제 기록이고, 표정과 대사는 재미로 넣었습니다.
-※ 개인 연구 영상이며 Blizzard Entertainment와 관련이 없습니다.
+※ 움직임은 실제 기록이고, 표정과 대사는 재미로 넣었습니다.
+※ OpenBW를 이용한 개인 코딩 프로젝트 결과물로 개인 연구 영상이며 Blizzard Entertainment와 관련이 없습니다.
 
-BSD쿤 | 게임 기술 오타쿠
+BSD쿤 | 게임 기술 오덕쿤
 
 #드라군 #스타크래프트 #shorts
 ```
