@@ -43,3 +43,6 @@ compile_commands.json
 /overlay/compare-out/
 /overlay/reach-out/
 /overlay/bench-out/
+
+# Research PDFs: other people's writing, kept local (this repo is public)
+/docs/research/**/*.pdf
