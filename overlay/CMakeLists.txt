@@ -18,6 +18,7 @@ add_executable(PathOverlayTests
   tests/test_follow_reach.cpp
   tests/test_play_mirror.cpp
   tests/test_flow.cpp
+  tests/test_income.cpp
 )
 
 target_include_directories(PathOverlayTests PRIVATE
@@ -55,6 +56,23 @@ if (WIN32)
 endif()
 if(NOT MSVC)
   target_compile_options(flowbench PRIVATE -O2)
+endif()
+
+# Headless: what N workers bring in from one base. Same files at run time.
+add_executable(incomebench
+  bench/incomebench.cpp
+)
+set_target_properties(incomebench PROPERTIES CXX_STANDARD 17)
+target_include_directories(incomebench PRIVATE
+  ${CMAKE_CURRENT_SOURCE_DIR}
+  ${CMAKE_CURRENT_SOURCE_DIR}/../openbw
+)
+target_compile_definitions(incomebench PRIVATE BW_PATHING_PLAY_UI)
+if (WIN32)
+  target_link_libraries(incomebench ws2_32 mswsock)
+endif()
+if(NOT MSVC)
+  target_compile_options(incomebench PRIVATE -O2)
 endif()
 
 # flowbench that also writes the game's own pictures of a run (FLOWSHOT=<dir>),

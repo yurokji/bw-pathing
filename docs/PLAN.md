@@ -112,6 +112,7 @@ Flow가 적용되는 유닛: 지상 전투 유닛이 **지점**으로 이동할 
 | `overlay/flow/flow_detour.h` | 서 있는 유닛을 정확한 상자로 놓고 돌아가는 국소 계획, 주차 자리 탐색 |
 | `overlay/flow/flow_engine.inl` | 엔진 연결: 대전 규칙, 격자·비용장 관리, 통행 우선권, 길 비켜 주기, 마주 오는 흐름 피하기, 주차, 한 걸음 |
 | `overlay/bench/flowbench.cpp` | 두 모드 수치 비교, 규칙 검사, 쌍 검사 |
+| `overlay/bench/incomebench.cpp` | 일꾼 수별 미네랄 수입 (계산은 `income_math.h`, `test_income.cpp`에서 검사) |
 
 테스트는 `PathOverlayTests` 하나다 (`overlay/tests/`). Flow의 헤더 네 개는 엔진 없이 `test_flow.cpp`에서 검사한다. 엔진에 붙은 동작(도착 수, 시간)은 `flowbench`가 본다.
 

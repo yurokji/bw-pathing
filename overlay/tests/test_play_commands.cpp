@@ -57,6 +57,7 @@ int run_follow_mode_tests();
 int run_follow_reach_tests();
 int run_play_mirror_tests();
 int run_flow_tests();
+int run_income_tests();
 
 int main() {
   expect_kind(kDragoon, 'A', PlayCmdKind::Attack, "Dragoon A");
@@ -138,6 +139,7 @@ int main() {
   g_fails += run_follow_reach_tests();
   g_fails += run_play_mirror_tests();
   g_fails += run_flow_tests();
+  g_fails += run_income_tests();
 
   if (g_fails == 0) {
     std::printf("PathOverlayTests: all passed\n");
