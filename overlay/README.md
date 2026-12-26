@@ -167,7 +167,7 @@ bwapi\build\bin\incomebench.exe bwapi-run bwapi-run\maps --csv income.csv
 bwapi\build\bin\incomebench.exe bwapi-run bwapi-run\maps --maps all --starts all --workers 8,16,24 --seeds 3
 ```
 
-기본값은 로스트 템플의 첫 스타트, 테란, 일꾼 1~30기, 시드 8개다. 2000프레임 동안 자리를 잡게 한 뒤 6000프레임을 잰다. 종족은 `--race t|p|z`, 재는 길이는 `--frames`.
+기본값은 로스트 템플의 첫 스타트, 테란, 일꾼 1~30기, 시드 8개다. 2000프레임 동안 자리를 잡게 한 뒤 6000프레임을 잰다. 종족은 `--race t|p|z`, 재는 길이는 `--frames`. 기지 하나에 1분쯤 걸린다. 잰 결과는 `docs/research/worker-economy/README.md`에 있다.
 
 | `--ways` | 캐는 방식 |
 |---|---|
