@@ -57,6 +57,22 @@ if(NOT MSVC)
   target_compile_options(flowbench PRIVATE -O2)
 endif()
 
+# Scarabs fired at a worker, for overlay/video3. Not part of the normal build:
+# ninja scarabbench
+add_executable(scarabbench EXCLUDE_FROM_ALL bench/scarabbench.cpp)
+set_target_properties(scarabbench PROPERTIES CXX_STANDARD 17)
+target_include_directories(scarabbench PRIVATE
+  ${CMAKE_CURRENT_SOURCE_DIR}
+  ${CMAKE_CURRENT_SOURCE_DIR}/../openbw
+)
+target_compile_definitions(scarabbench PRIVATE BW_PATHING_PLAY_UI)
+if (WIN32)
+  target_link_libraries(scarabbench ws2_32 mswsock)
+endif()
+if(NOT MSVC)
+  target_compile_options(scarabbench PRIVATE -O2)
+endif()
+
 # flowbench that also writes the game's own pictures of a run (FLOWSHOT=<dir>),
 # for overlay/video. Not part of the normal build: ninja flowshot
 if (TARGET openbw_ui)
